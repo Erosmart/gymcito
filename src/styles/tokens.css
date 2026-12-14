@@ -1,0 +1,65 @@
+/* Design tokens — base oscura glassmorphism.
+   Organizado en variables semánticas para facilitar futuras extensiones visuales sin hardcodear colores. */
+
+:root {
+  /* Fondo ambiental */
+  --bg-canvas: #060913;
+  --bg-orb-1: rgba(56, 189, 248, 0.16);
+  --bg-orb-2: rgba(99, 102, 241, 0.18);
+  --bg-orb-3: rgba(16, 185, 129, 0.11);
+
+  /* Superficies de vidrio esmerilado */
+  --glass-bg: rgba(17, 24, 42, 0.62);
+  --glass-bg-strong: rgba(15, 23, 42, 0.82);
+  --glass-bg-soft: rgba(255, 255, 255, 0.05);
+  --glass-border: rgba(255, 255, 255, 0.11);
+  --glass-border-strong: rgba(255, 255, 255, 0.2);
+  --glass-highlight: rgba(255, 255, 255, 0.08);
+  --glass-blur: 18px;
+  --glass-blur-heavy: 26px;
+
+  /* Superficies sólidas de alto contraste (números de peso y reps para leer bien en el gimnasio) */
+  --solid-surface: #0b1120;
+  --solid-surface-elevated: #111a2e;
+  --solid-border: rgba(148, 163, 184, 0.34);
+  --solid-text: #ffffff;
+
+  /* Texto */
+  --text-primary: #f8fafc;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+
+  /* Acentos */
+  --accent-primary: #38bdf8;
+  --accent-primary-strong: #0ea5e9;
+  --accent-secondary: #818cf8;
+  --accent-gradient: linear-gradient(135deg, #38bdf8 0%, #6366f1 100%);
+  --accent-glow: 0 8px 24px rgba(56, 189, 248, 0.28);
+
+  /* Estados semánticos */
+  --success: #34d399;
+  --success-bg: rgba(16, 185, 129, 0.16);
+  --success-border: rgba(52, 211, 153, 0.35);
+
+  --warning: #fbbf24;
+  --warning-bg: rgba(245, 158, 11, 0.16);
+  --warning-border: rgba(251, 191, 36, 0.38);
+
+  --danger: #fb7185;
+  --danger-bg: rgba(244, 63, 94, 0.16);
+  --danger-border: rgba(251, 113, 133, 0.42);
+
+  /* Radios y espaciado */
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+  --radius-pill: 999px;
+
+  /* Sombras */
+  --shadow-glass: 0 12px 32px rgba(2, 6, 23, 0.48), inset 0 1px 0 var(--glass-highlight);
+  --shadow-sheet: 0 -16px 40px rgba(2, 6, 23, 0.7);
+
+  /* Tipografía */
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --nav-height: 74px;
+}

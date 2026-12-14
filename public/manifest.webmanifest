@@ -1,0 +1,18 @@
+{
+  "name": "Gymcito — Registro de Entrenamiento",
+  "short_name": "Gymcito",
+  "description": "App local para registrar sesiones de gimnasio, pesos máximos, progreso y mediciones corporales.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#070b14",
+  "theme_color": "#070b14",
+  "lang": "es",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

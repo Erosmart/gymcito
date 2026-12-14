@@ -1,0 +1,16 @@
+{
+  // Configuración de AWS Amplify Gen 3 (`aws amplifygen3`). Se versiona con el código.
+  // El nombre es el que aparece en la URL: https://<name>.amplify.app. No se puede renombrar
+  // después de crear la app, así que cambialo acá ANTES del primer `aws amplifygen3 create`.
+  "name": "gymcito",
+  "deploy": {
+    "install": "npm ci",
+    "build": "npm run build",
+    "output_directory": "dist"
+  },
+  // App de una sola página: cualquier ruta sin extensión devuelve index.html.
+  "spa_fallback": "/index.html"
+  // Cuando se agregue el backend (`aws amplifygen3 local backend add`) el CLI escribe acá el
+  // bloque "backend" y puede borrar "spa_fallback": hay que volver a ponerlo.
+  // Variables y secretos NO van en este archivo: `aws amplifygen3 var set NOMBRE valor [--secret]`.
+}

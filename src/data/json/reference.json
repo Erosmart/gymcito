@@ -1,0 +1,154 @@
+{
+  "anthropometry2023": {
+    "date": "2025-01-15",
+    "weightKg": 70,
+    "heightCm": 175,
+    "muscleBoneRatio": 4.0,
+    "muscleBoneRef": "3,8 a 4,2",
+    "skinfoldsSumMm": 70,
+    "skinfoldsRef": "65 a 84 mm",
+    "skinfolds": [
+      {
+        "name": "Tríceps",
+        "mm": 10
+      },
+      {
+        "name": "Subescapular",
+        "mm": 9
+      },
+      {
+        "name": "Supraespinal",
+        "mm": 12
+      },
+      {
+        "name": "Abdominal",
+        "mm": 16
+      },
+      {
+        "name": "Muslo frontal",
+        "mm": 14
+      },
+      {
+        "name": "Pantorrilla",
+        "mm": 9
+      }
+    ],
+    "components": [
+      {
+        "name": "Masa adiposa",
+        "pct": 22,
+        "kg": 15.4,
+        "ref": "25 % / 18,1 kg"
+      },
+      {
+        "name": "Masa muscular",
+        "pct": 46,
+        "kg": 32.2,
+        "ref": "45 % / 27,8 kg"
+      },
+      {
+        "name": "Masa residual",
+        "pct": 11.5,
+        "kg": 8,
+        "ref": "11,5 %"
+      },
+      {
+        "name": "Masa ósea",
+        "pct": 15,
+        "kg": 10.5,
+        "ref": "11,4 %"
+      },
+      {
+        "name": "Piel",
+        "pct": 5.5,
+        "kg": 3.9,
+        "ref": "4,7 %"
+      }
+    ],
+    "goalSummary": "Ejemplo: subir 2 kg de músculo y bajar 1 kg de masa adiposa.",
+    "note": "Datos de ejemplo. Iniciá sesión para ver tu propio informe."
+  },
+  "nutrition2023": {
+    "calculatedForKg": 70,
+    "stage": "Mantenimiento (objetivo +0,5 kg músculo/mes)",
+    "portions": [
+      {
+        "group": "Lácteos",
+        "count": 5
+      },
+      {
+        "group": "Carnes, huevos y legumbres",
+        "count": 7
+      },
+      {
+        "group": "Verduras",
+        "count": 2
+      },
+      {
+        "group": "Frutas",
+        "count": 3
+      },
+      {
+        "group": "Cereales",
+        "count": 10
+      },
+      {
+        "group": "Azúcares",
+        "count": 2
+      },
+      {
+        "group": "Grasas saludables",
+        "count": 4
+      }
+    ],
+    "wheyNote": "Media medida antes de entrenar y entre media y 1,5 medidas después. El whey actual ya incluye creatina.",
+    "creatineNote": "Respaldo: 3 a 5 g/día todos los días. Revisar etiqueta del whey y confirmar dosis con nutricionista.",
+    "proteinGoalNote": "Ejemplo: 1,6 a 2,2 g de proteína por kg de peso por día."
+  },
+  "measurementProtocol": [
+    {
+      "name": "Brazo relajado",
+      "where": "Mitad entre punta del hombro y codo",
+      "state": "Relajado"
+    },
+    {
+      "name": "Brazo en tensión",
+      "where": "Parte más alta del bíceps, codo a 90°",
+      "state": "Contraído"
+    },
+    {
+      "name": "Cintura",
+      "where": "Parte más angosta del torso, al final de una exhalación",
+      "state": "Relajado, valor más chico"
+    },
+    {
+      "name": "Cadera",
+      "where": "Parte más saliente de los glúteos, pies juntos",
+      "state": "Relajado, valor más alto"
+    },
+    {
+      "name": "Muslo máximo",
+      "where": "1 cm debajo del pliegue del glúteo",
+      "state": "Relajado, altura fija"
+    },
+    {
+      "name": "Muslo medio",
+      "where": "Mitad entre pliegue de la ingle y rótula",
+      "state": "Relajado, altura fija"
+    },
+    {
+      "name": "Pantorrilla",
+      "where": "Parte más gruesa",
+      "state": "Relajado, valor más alto"
+    }
+  ],
+  "perimeterReferences": {
+    "weightKg": "70 kg",
+    "brazoDiff": "> 2,0 cm",
+    "cintura": "< 82 cm",
+    "cadera": "< 102 cm",
+    "musloMaximo": "55 cm",
+    "musloMedio": "50 cm",
+    "pantorrilla": "35 a 37 cm"
+  }
+}

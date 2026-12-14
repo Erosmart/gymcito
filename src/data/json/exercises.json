@@ -1,0 +1,748 @@
+[
+  {
+    "id": "press-pecho-sentado",
+    "name": "Press pecho sentado",
+    "primaryMuscle": "pecho",
+    "secondaryMuscles": [
+      "triceps",
+      "hombros"
+    ],
+    "equipment": "maquina",
+    "measureType": "reps",
+    "replacementIds": [
+      "banca-convergente",
+      "press-inclinado-mancuernas"
+    ],
+    "defaultRestSec": 120,
+    "defaultRepMin": 8,
+    "defaultRepMax": 12
+  },
+  {
+    "id": "press-inclinado-mancuernas",
+    "name": "Press inclinado con mancuernas",
+    "primaryMuscle": "pecho",
+    "secondaryMuscles": [
+      "hombros",
+      "triceps"
+    ],
+    "equipment": "mancuernas",
+    "measureType": "reps",
+    "replacementIds": [
+      "press-pecho-sentado",
+      "banca-convergente"
+    ],
+    "defaultRestSec": 120,
+    "defaultRepMin": 8,
+    "defaultRepMax": 12
+  },
+  {
+    "id": "mariposa",
+    "name": "Mariposa en máquina",
+    "primaryMuscle": "pecho",
+    "secondaryMuscles": [
+      "hombros"
+    ],
+    "equipment": "maquina",
+    "measureType": "reps",
+    "replacementIds": [
+      "press-inclinado-mancuernas",
+      "press-pecho-sentado"
+    ],
+    "defaultRestSec": 90,
+    "defaultRepMin": 12,
+    "defaultRepMax": 15
+  },
+  {
+    "id": "banca-convergente",
+    "name": "Banca convergente",
+    "primaryMuscle": "pecho",
+    "secondaryMuscles": [
+      "triceps",
+      "hombros"
+    ],
+    "equipment": "maquina",
+    "measureType": "reps",
+    "replacementIds": [
+      "press-pecho-sentado",
+      "press-inclinado-mancuernas"
+    ],
+    "defaultRestSec": 120,
+    "defaultRepMin": 8,
+    "defaultRepMax": 12
+  },
+  {
+    "id": "jalon-pecho",
+    "name": "Jalón al pecho",
+    "primaryMuscle": "espalda",
+    "secondaryMuscles": [
+      "biceps"
+    ],
+    "equipment": "polea",
+    "measureType": "reps",
+    "replacementIds": [
+      "dominadas-asistidas",
+      "remo-maquina"
+    ],
+    "defaultRestSec": 120,
+    "defaultRepMin": 8,
+    "defaultRepMax": 12,
+    "notes": "Clave para construir fuerza hacia las dominadas."
+  },
+  {
+    "id": "dominadas",
+    "name": "Dominadas",
+    "primaryMuscle": "espalda",
+    "secondaryMuscles": [
+      "biceps"
+    ],
+    "equipment": "peso_corporal",
+    "measureType": "reps",
+    "replacementIds": [
+      "dominadas-asistidas",
+      "jalon-pecho"
+    ],
+    "defaultRestSec": 150,
+    "defaultRepMin": 5,
+    "defaultRepMax": 10,
+    "notes": "Punto de partida: 1,5 reps. Complementar con jalón y negativas."
+  },
+  {
+    "id": "dominadas-asistidas",
+    "name": "Dominadas asistidas o negativas",
+    "primaryMuscle": "espalda",
+    "secondaryMuscles": [
+      "biceps"
+    ],
+    "equipment": "peso_corporal",
+    "measureType": "reps",
+    "replacementIds": [
+      "jalon-pecho",
+      "remo-maquina"
+    ],
+    "defaultRestSec": 120,
+    "defaultRepMin": 6,
+    "defaultRepMax": 10,
+    "notes": "Bajada controlada de 3 a 4 segundos en negativas."
+  },
+  {
+    "id": "remo-maquina",
+    "name": "Remo en máquina",
+    "primaryMuscle": "espalda",
+    "secondaryMuscles": [
+      "biceps",
+      "hombros"
+    ],
+    "equipment": "maquina",
+    "measureType": "reps",
+    "replacementIds": [
+      "remo-mancuerna",
+      "jalon-pecho"
+    ],
+    "defaultRestSec": 120,
+    "defaultRepMin": 8,
+    "defaultRepMax": 12
+  },
+  {
+    "id": "remo-mancuerna",
+    "name": "Remo con mancuerna",
+    "primaryMuscle": "espalda",
+    "secondaryMuscles": [
+      "biceps"
+    ],
+    "equipment": "mancuernas",
+    "measureType": "reps_per_side",
+    "replacementIds": [
+      "remo-maquina",
+      "jalon-pecho"
+    ],
+    "defaultRestSec": 90,
+    "defaultRepMin": 8,
+    "defaultRepMax": 12
+  },
+  {
+    "id": "banco-lumbar",
+    "name": "Banco lumbar",
+    "primaryMuscle": "espalda",
+    "secondaryMuscles": [
+      "gluteos",
+      "isquios"
+    ],
+    "equipment": "banco",
+    "measureType": "reps",
+    "replacementIds": [
+      "peso-muerto-rumano"
+    ],
+    "defaultRestSec": 90,
+    "defaultRepMin": 12,
+    "defaultRepMax": 15
+  },
+  {
+    "id": "press-militar-maquina",
+    "name": "Press militar en máquina",
+    "primaryMuscle": "hombros",
+    "secondaryMuscles": [
+      "triceps"
+    ],
+    "equipment": "maquina",
+    "measureType": "reps",
+    "replacementIds": [
+      "vuelos-laterales"
+    ],
+    "defaultRestSec": 120,
+    "defaultRepMin": 8,
+    "defaultRepMax": 12
+  },
+  {
+    "id": "vuelos-laterales",
+    "name": "Vuelos laterales",
+    "primaryMuscle": "hombros",
+    "secondaryMuscles": [],
+    "equipment": "mancuernas",
+    "measureType": "reps",
+    "replacementIds": [
+      "elevacion-lateral-polea"
+    ],
+    "defaultRestSec": 75,
+    "defaultRepMin": 12,
+    "defaultRepMax": 15
+  },
+  {
+    "id": "elevacion-lateral-polea",
+    "name": "Elevación lateral con polea",
+    "primaryMuscle": "hombros",
+    "secondaryMuscles": [],
+    "equipment": "polea",
+    "measureType": "reps_per_side",
+    "replacementIds": [
+      "vuelos-laterales"
+    ],
+    "defaultRestSec": 75,
+    "defaultRepMin": 12,
+    "defaultRepMax": 15
+  },
+  {
+    "id": "vuelos-frontales",
+    "name": "Vuelos frontales",
+    "primaryMuscle": "hombros",
+    "secondaryMuscles": [],
+    "equipment": "mancuernas",
+    "measureType": "reps",
+    "replacementIds": [
+      "press-militar-maquina",
+      "vuelos-laterales"
+    ],
+    "defaultRestSec": 75,
+    "defaultRepMin": 10,
+    "defaultRepMax": 12
+  },
+  {
+    "id": "elevacion-frontal-polea",
+    "name": "Elevación frontal con polea",
+    "primaryMuscle": "hombros",
+    "secondaryMuscles": [],
+    "equipment": "polea",
+    "measureType": "reps",
+    "replacementIds": [
+      "vuelos-laterales",
+      "press-militar-maquina"
+    ],
+    "defaultRestSec": 75,
+    "defaultRepMin": 8,
+    "defaultRepMax": 12
+  },
+  {
+    "id": "encogimiento-hombro-barra",
+    "name": "Encogimiento de hombro con barra",
+    "primaryMuscle": "hombros",
+    "secondaryMuscles": [
+      "espalda"
+    ],
+    "equipment": "barra",
+    "measureType": "reps",
+    "replacementIds": [
+      "remo-maquina"
+    ],
+    "defaultRestSec": 90,
+    "defaultRepMin": 12,
+    "defaultRepMax": 15
+  },
+  {
+    "id": "banco-scott",
+    "name": "Banco Scott",
+    "primaryMuscle": "biceps",
+    "secondaryMuscles": [],
+    "equipment": "maquina",
+    "measureType": "reps",
+    "replacementIds": [
+      "curl-inclinado",
+      "curl-alternado",
+      "curl-martillo"
+    ],
+    "defaultRestSec": 90,
+    "defaultRepMin": 8,
+    "defaultRepMax": 12
+  },
+  {
+    "id": "curl-martillo",
+    "name": "Curl martillo",
+    "primaryMuscle": "biceps",
+    "secondaryMuscles": [],
+    "equipment": "mancuernas",
+    "measureType": "reps",
+    "replacementIds": [
+      "curl-alternado",
+      "banco-scott"
+    ],
+    "defaultRestSec": 90,
+    "defaultRepMin": 10,
+    "defaultRepMax": 12
+  },
+  {
+    "id": "curl-inclinado",
+    "name": "Curl inclinado con mancuernas",
+    "primaryMuscle": "biceps",
+    "secondaryMuscles": [],
+    "equipment": "mancuernas",
+    "measureType": "reps",
+    "replacementIds": [
+      "banco-scott",
+      "curl-alternado"
+    ],
+    "defaultRestSec": 90,
+    "defaultRepMin": 8,
+    "defaultRepMax": 12
+  },
+  {
+    "id": "curl-alternado",
+    "name": "Curl alternado",
+    "primaryMuscle": "biceps",
+    "secondaryMuscles": [],
+    "equipment": "mancuernas",
+    "measureType": "reps_per_side",
+    "replacementIds": [
+      "curl-martillo",
+      "banco-scott"
+    ],
+    "defaultRestSec": 90,
+    "defaultRepMin": 10,
+    "defaultRepMax": 12
+  },
+  {
+    "id": "curl-21",
+    "name": "Curl 21 más isométrico",
+    "primaryMuscle": "biceps",
+    "secondaryMuscles": [],
+    "equipment": "mancuernas",
+    "measureType": "reps",
+    "replacementIds": [
+      "banco-scott",
+      "curl-martillo"
+    ],
+    "defaultRestSec": 90,
+    "defaultRepMin": 12,
+    "defaultRepMax": 21
+  },
+  {
+    "id": "press-frances",
+    "name": "Press francés",
+    "primaryMuscle": "triceps",
+    "secondaryMuscles": [],
+    "equipment": "barra",
+    "measureType": "reps",
+    "replacementIds": [
+      "fondera"
+    ],
+    "defaultRestSec": 90,
+    "defaultRepMin": 8,
+    "defaultRepMax": 12
+  },
+  {
+    "id": "fondera",
+    "name": "Fondera",
+    "primaryMuscle": "triceps",
+    "secondaryMuscles": [
+      "pecho",
+      "hombros"
+    ],
+    "equipment": "maquina",
+    "measureType": "reps",
+    "replacementIds": [
+      "press-frances"
+    ],
+    "defaultRestSec": 90,
+    "defaultRepMin": 10,
+    "defaultRepMax": 15
+  },
+  {
+    "id": "prensa-45",
+    "name": "Prensa 45°",
+    "primaryMuscle": "cuadriceps",
+    "secondaryMuscles": [
+      "gluteos",
+      "isquios"
+    ],
+    "equipment": "maquina",
+    "measureType": "reps",
+    "replacementIds": [
+      "sentadilla-smith",
+      "banca-cuadriceps"
+    ],
+    "defaultRestSec": 150,
+    "defaultRepMin": 8,
+    "defaultRepMax": 12
+  },
+  {
+    "id": "sentadilla-smith",
+    "name": "Sentadilla Smith",
+    "primaryMuscle": "cuadriceps",
+    "secondaryMuscles": [
+      "gluteos"
+    ],
+    "equipment": "smith",
+    "measureType": "reps",
+    "replacementIds": [
+      "prensa-45",
+      "banca-cuadriceps"
+    ],
+    "defaultRestSec": 150,
+    "defaultRepMin": 8,
+    "defaultRepMax": 12
+  },
+  {
+    "id": "banca-cuadriceps",
+    "name": "Banca de cuádriceps",
+    "primaryMuscle": "cuadriceps",
+    "secondaryMuscles": [],
+    "equipment": "maquina",
+    "measureType": "reps",
+    "replacementIds": [
+      "prensa-45",
+      "sentadilla-smith"
+    ],
+    "defaultRestSec": 120,
+    "defaultRepMin": 10,
+    "defaultRepMax": 12
+  },
+  {
+    "id": "sentadilla-isometrica",
+    "name": "Sentadilla isométrica",
+    "primaryMuscle": "cuadriceps",
+    "secondaryMuscles": [
+      "gluteos"
+    ],
+    "equipment": "peso_corporal",
+    "measureType": "time",
+    "replacementIds": [
+      "banca-cuadriceps"
+    ],
+    "defaultRestSec": 90,
+    "defaultTimeSec": 45
+  },
+  {
+    "id": "subir-bajar-step",
+    "name": "Subir y bajar step",
+    "primaryMuscle": "cuadriceps",
+    "secondaryMuscles": [
+      "gluteos"
+    ],
+    "equipment": "peso_corporal",
+    "measureType": "reps_per_side",
+    "replacementIds": [
+      "prensa-45",
+      "banca-cuadriceps"
+    ],
+    "defaultRestSec": 90,
+    "defaultRepMin": 10,
+    "defaultRepMax": 12
+  },
+  {
+    "id": "peso-muerto-rumano",
+    "name": "Peso muerto rumano con mancuernas",
+    "primaryMuscle": "isquios",
+    "secondaryMuscles": [
+      "gluteos",
+      "espalda"
+    ],
+    "equipment": "mancuernas",
+    "measureType": "reps",
+    "replacementIds": [
+      "banca-isquios"
+    ],
+    "defaultRestSec": 120,
+    "defaultRepMin": 10,
+    "defaultRepMax": 12,
+    "notes": "Peso indicado por mano."
+  },
+  {
+    "id": "banca-isquios",
+    "name": "Banca de isquios",
+    "primaryMuscle": "isquios",
+    "secondaryMuscles": [],
+    "equipment": "maquina",
+    "measureType": "reps",
+    "replacementIds": [
+      "peso-muerto-rumano"
+    ],
+    "defaultRestSec": 120,
+    "defaultRepMin": 10,
+    "defaultRepMax": 12
+  },
+  {
+    "id": "patada-gluteos-polea",
+    "name": "Patada de glúteos con polea",
+    "primaryMuscle": "gluteos",
+    "secondaryMuscles": [
+      "isquios"
+    ],
+    "equipment": "polea",
+    "measureType": "reps_per_side",
+    "replacementIds": [
+      "peso-muerto-rumano"
+    ],
+    "defaultRestSec": 75,
+    "defaultRepMin": 10,
+    "defaultRepMax": 15
+  },
+  {
+    "id": "pantorrilla-sentado",
+    "name": "Pantorrilla sentado",
+    "primaryMuscle": "pantorrillas",
+    "secondaryMuscles": [],
+    "equipment": "maquina",
+    "measureType": "reps",
+    "replacementIds": [
+      "banca-pantorrillas"
+    ],
+    "defaultRestSec": 75,
+    "defaultRepMin": 12,
+    "defaultRepMax": 15
+  },
+  {
+    "id": "banca-pantorrillas",
+    "name": "Banca de pantorrillas",
+    "primaryMuscle": "pantorrillas",
+    "secondaryMuscles": [],
+    "equipment": "maquina",
+    "measureType": "reps",
+    "replacementIds": [
+      "pantorrilla-sentado"
+    ],
+    "defaultRestSec": 75,
+    "defaultRepMin": 12,
+    "defaultRepMax": 15
+  },
+  {
+    "id": "aductor-maquina",
+    "name": "Aductor (cerrando)",
+    "primaryMuscle": "aductores",
+    "secondaryMuscles": [],
+    "equipment": "maquina",
+    "measureType": "reps",
+    "replacementIds": [
+      "sillon-abductor"
+    ],
+    "defaultRestSec": 90,
+    "defaultRepMin": 12,
+    "defaultRepMax": 15
+  },
+  {
+    "id": "sillon-abductor",
+    "name": "Sillón abductor",
+    "primaryMuscle": "abductores",
+    "secondaryMuscles": [
+      "gluteos"
+    ],
+    "equipment": "maquina",
+    "measureType": "reps",
+    "replacementIds": [
+      "patada-gluteos-polea"
+    ],
+    "defaultRestSec": 75,
+    "defaultRepMin": 12,
+    "defaultRepMax": 15
+  },
+  {
+    "id": "abdominales-cortos",
+    "name": "Abdominales cortos",
+    "primaryMuscle": "core",
+    "secondaryMuscles": [],
+    "equipment": "peso_corporal",
+    "measureType": "reps",
+    "replacementIds": [
+      "plancha-baja",
+      "abdominales-bisagra"
+    ],
+    "defaultRestSec": 60,
+    "defaultRepMin": 15,
+    "defaultRepMax": 20
+  },
+  {
+    "id": "plancha-baja",
+    "name": "Plancha baja",
+    "primaryMuscle": "core",
+    "secondaryMuscles": [],
+    "equipment": "peso_corporal",
+    "measureType": "time",
+    "replacementIds": [
+      "plancha-alta",
+      "abdominales-cortos"
+    ],
+    "defaultRestSec": 60,
+    "defaultTimeSec": 30
+  },
+  {
+    "id": "plancha-alta",
+    "name": "Plancha alta",
+    "primaryMuscle": "core",
+    "secondaryMuscles": [
+      "hombros"
+    ],
+    "equipment": "peso_corporal",
+    "measureType": "time",
+    "replacementIds": [
+      "plancha-baja"
+    ],
+    "defaultRestSec": 60,
+    "defaultTimeSec": 30
+  },
+  {
+    "id": "plancha-subo-bajo",
+    "name": "Plancha subo y bajo",
+    "primaryMuscle": "core",
+    "secondaryMuscles": [
+      "hombros",
+      "triceps"
+    ],
+    "equipment": "peso_corporal",
+    "measureType": "reps_per_side",
+    "replacementIds": [
+      "plancha-baja"
+    ],
+    "defaultRestSec": 60,
+    "defaultRepMin": 8,
+    "defaultRepMax": 10
+  },
+  {
+    "id": "escaladores",
+    "name": "Escaladores",
+    "primaryMuscle": "core",
+    "secondaryMuscles": [],
+    "equipment": "peso_corporal",
+    "measureType": "reps",
+    "replacementIds": [
+      "abdominales-cortos"
+    ],
+    "defaultRestSec": 45,
+    "defaultRepMin": 20,
+    "defaultRepMax": 20
+  },
+  {
+    "id": "abdominales-bisagra",
+    "name": "Abdominales bisagra a 1 pierna",
+    "primaryMuscle": "core",
+    "secondaryMuscles": [],
+    "equipment": "peso_corporal",
+    "measureType": "reps_per_side",
+    "replacementIds": [
+      "abdominales-cortos"
+    ],
+    "defaultRestSec": 60,
+    "defaultRepMin": 10,
+    "defaultRepMax": 12
+  },
+  {
+    "id": "abdominales-oblicuos",
+    "name": "Abdominales oblicuos",
+    "primaryMuscle": "core",
+    "secondaryMuscles": [],
+    "equipment": "peso_corporal",
+    "measureType": "reps_per_side",
+    "replacementIds": [
+      "abdominales-cortos"
+    ],
+    "defaultRestSec": 60,
+    "defaultRepMin": 10,
+    "defaultRepMax": 12
+  },
+  {
+    "id": "press-inclinado-maquina",
+    "name": "Press inclinado en máquina (discos)",
+    "primaryMuscle": "pecho",
+    "secondaryMuscles": [
+      "hombros",
+      "triceps"
+    ],
+    "equipment": "maquina",
+    "measureType": "reps",
+    "replacementIds": [
+      "press-inclinado-mancuernas",
+      "banca-convergente"
+    ],
+    "defaultRestSec": 120,
+    "defaultRepMin": 8,
+    "defaultRepMax": 12,
+    "notes": "El peso se anota por lado (discos de cada lado), sin contar el peso de la máquina."
+  },
+  {
+    "id": "hip-thrust",
+    "name": "Hip thrust",
+    "primaryMuscle": "gluteos",
+    "secondaryMuscles": [
+      "isquios"
+    ],
+    "equipment": "barra",
+    "measureType": "reps",
+    "replacementIds": [
+      "patada-gluteos-polea"
+    ],
+    "defaultRestSec": 120,
+    "defaultRepMin": 8,
+    "defaultRepMax": 12,
+    "notes": "El peso se anota por lado de la barra."
+  },
+  {
+    "id": "curl-muneca",
+    "name": "Curl de muñeca",
+    "primaryMuscle": "antebrazo",
+    "secondaryMuscles": [],
+    "equipment": "mancuernas",
+    "measureType": "reps",
+    "replacementIds": [
+      "curl-invertido"
+    ],
+    "defaultRestSec": 60,
+    "defaultRepMin": 15,
+    "defaultRepMax": 20
+  },
+  {
+    "id": "curl-invertido",
+    "name": "Curl invertido",
+    "primaryMuscle": "antebrazo",
+    "secondaryMuscles": [
+      "biceps"
+    ],
+    "equipment": "barra",
+    "measureType": "reps",
+    "replacementIds": [
+      "curl-muneca",
+      "curl-martillo"
+    ],
+    "defaultRestSec": 60,
+    "defaultRepMin": 12,
+    "defaultRepMax": 15
+  },
+  {
+    "id": "curl-muneca-invertido",
+    "name": "Curl de muñeca invertido",
+    "primaryMuscle": "antebrazo",
+    "secondaryMuscles": [],
+    "equipment": "mancuernas",
+    "measureType": "reps",
+    "replacementIds": [
+      "curl-muneca"
+    ],
+    "defaultRestSec": 60,
+    "defaultRepMin": 15,
+    "defaultRepMax": 20
+  }
+]

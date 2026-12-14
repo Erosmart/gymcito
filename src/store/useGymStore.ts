@@ -1,0 +1,617 @@
+import { useCallback, useEffect, useState } from 'react';
+import { INITIAL_APP_STATE, SEED_VERSION } from '../data/seedData';
+import type {
+  AppState,
+  BodyMeasurement,
+  ChatMessage,
+  Enjoyment,
+  Exercise,
+  LoggedSet,
+  PlannedExercise,
+  Routine,
+  RoutineDay,
+  Session,
+  SessionBlock,
+  SplitGroup,
+  UserProfile,
+  WheyTiming,
+} from '../types/gym';
+import { getTodayISO, uid } from '../utils/calculations';
+
+const STORAGE_KEY = 'gymcito_app_state_v1';
+
+/**
+ * Valida y completa un estado leído de localStorage o de un respaldo importado.
+ * Devuelve null si no tiene la forma mínima de Gymcito; rellena con valores por
+ * defecto lo que falte para que ninguna pantalla se rompa con datos incompletos.
+ */
+function normalizeState(input: unknown): AppState | null {
+  if (!input || typeof input !== 'object') return null;
+  const parsed = input as Partial<AppState>;
+  if (!Array.isArray(parsed.exercises) || !Array.isArray(parsed.routines)) return null;
+  if (parsed.exercises.length === 0 || parsed.routines.length === 0) return null;
+
+  const sessions = (Array.isArray(parsed.sessions) ? parsed.sessions : [])
+    .filter((s) => s && typeof s === 'object' && typeof s.id === 'string')
+    .map((s) => ({
+      ...s,
+      blocks: (Array.isArray(s.blocks) ? s.blocks : []).map((b) => ({
+        ...b,
+        exerciseIds: Array.isArray(b.exerciseIds) ? b.exerciseIds : [],
+        sets: Array.isArray(b.sets) ? b.sets : [],
+      })),
+      chatLog: Array.isArray(s.chatLog) ? s.chatLog : [],
+    }));
+
+  const routines = parsed.routines.map((r) => ({
+    ...r,
+    days: (Array.isArray(r.days) ? r.days : []).map((d) => ({
+      ...d,
+      exercises: Array.isArray(d.exercises) ? d.exercises : [],
+    })),
+  }));
+
+  const activeRoutineId = routines.some((r) => r.id === parsed.activeRoutineId)
+    ? (parsed.activeRoutineId as string)
+    : routines[0].id;
+
+  const activeSessionId =
+    typeof parsed.activeSessionId === 'string' &&
+    sessions.some((s) => s.id === parsed.activeSessionId)
+      ? parsed.activeSessionId
+      : null;
+
+  return {
+    version: typeof parsed.version === 'number' ? parsed.version : INITIAL_APP_STATE.version,
+    profile: { ...INITIAL_APP_STATE.profile, ...(parsed.profile ?? {}) },
+    exercises: parsed.exercises,
+    routines,
+    activeRoutineId,
+    sessions,
+    activeSessionId,
+    measurements: (Array.isArray(parsed.measurements) ? parsed.measurements : []).map((m) => ({
+      ...m,
+      conditions: m.conditions ?? {
+        fasting: false,
+        morning: false,
+        afterBathroom: false,
+        noWorkout: false,
+      },
+    })),
+    proteinLogs: Array.isArray(parsed.proteinLogs) ? parsed.proteinLogs : [],
+  };
+}
+
+/**
+ * Cuando los JSON de `src/data/json` traen cosas nuevas (SEED_VERSION más alto que el
+ * guardado), suma los ejercicios, sesiones, mediciones y registros que falten por id,
+ * sin tocar nada de lo que el usuario cargó o editó en su navegador.
+ * TODO(backend): desaparece cuando los datos vivan en la base de Amplify.
+ */
+function mergeNewSeedData(stored: AppState): AppState {
+  if (stored.version >= SEED_VERSION) return stored;
+  const missing = <T extends { id: string }>(current: T[], seed: T[]) => {
+    const ids = new Set(current.map((item) => item.id));
+    return seed.filter((item) => !ids.has(item.id));
+  };
+  const proteinDates = new Set(stored.proteinLogs.map((p) => p.date));
+  return {
+    ...stored,
+    version: SEED_VERSION,
+    exercises: [...stored.exercises, ...missing(stored.exercises, INITIAL_APP_STATE.exercises)],
+    sessions: [...stored.sessions, ...missing(stored.sessions, INITIAL_APP_STATE.sessions)].sort(
+      (a, b) => b.startTime.localeCompare(a.startTime)
+    ),
+    measurements: [
+      ...stored.measurements,
+      ...missing(stored.measurements, INITIAL_APP_STATE.measurements),
+    ].sort((a, b) => b.date.localeCompare(a.date)),
+    proteinLogs: [
+      ...stored.proteinLogs,
+      ...INITIAL_APP_STATE.proteinLogs.filter((p) => !proteinDates.has(p.date)),
+    ],
+  };
+}
+
+function loadState(): AppState {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return INITIAL_APP_STATE;
+    const stored = normalizeState(JSON.parse(raw));
+    return stored ? mergeNewSeedData(stored) : INITIAL_APP_STATE;
+  } catch {
+    return INITIAL_APP_STATE;
+  }
+}
+
+export function useGymStore() {
+  const [state, setState] = useState<AppState>(loadState);
+  const [storageWarning, setStorageWarning] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      setStorageWarning(null);
+    } catch {
+      setStorageWarning(
+        'El almacenamiento local está casi lleno (probablemente por fotos grandes). Exportá un respaldo JSON y eliminá fotos antiguas.'
+      );
+    }
+  }, [state]);
+
+  const activeRoutine =
+    state.routines.find((r) => r.id === state.activeRoutineId) ?? state.routines[0];
+
+  const activeSession =
+    state.activeSessionId
+      ? state.sessions.find((s) => s.id === state.activeSessionId) ?? null
+      : null;
+
+  const setActiveRoutine = useCallback((routineId: string) => {
+    setState((prev) => ({ ...prev, activeRoutineId: routineId }));
+  }, []);
+
+  const startSession = useCallback(
+    (opts: {
+      routineId?: string;
+      routineDayId?: string;
+      routineDayName: string;
+      splitGroup: SplitGroup;
+      ateBefore: boolean | null;
+      wheyTiming: WheyTiming | null;
+    }) => {
+      const nowIso = new Date().toISOString();
+      const newSession: Session = {
+        id: uid('ses'),
+        date: getTodayISO(),
+        routineId: opts.routineId,
+        routineDayId: opts.routineDayId,
+        routineDayName: opts.routineDayName,
+        splitGroup: opts.splitGroup,
+        startTime: nowIso,
+        endTime: null,
+        durationMin: null,
+        exhaustion: null,
+        sleepQuality: null,
+        ateBefore: opts.ateBefore,
+        wheyTiming: opts.wheyTiming,
+        blocks: [],
+        chatLog: [
+          {
+            id: uid('msg'),
+            sender: 'app',
+            text: `Arrancamos ${opts.routineDayName}.`,
+            detail: 'Elegí el primer ejercicio abajo. Todo queda guardado con horario automático.',
+            timestamp: nowIso,
+          },
+        ],
+      };
+
+      setState((prev) => ({
+        ...prev,
+        sessions: [newSession, ...prev.sessions],
+        activeSessionId: newSession.id,
+      }));
+      return newSession.id;
+    },
+    []
+  );
+
+  const appendChatMessage = useCallback(
+    (sessionId: string, msg: Omit<ChatMessage, 'id' | 'timestamp'>) => {
+      const fullMsg: ChatMessage = {
+        ...msg,
+        id: uid('msg'),
+        timestamp: new Date().toISOString(),
+      };
+      setState((prev) => ({
+        ...prev,
+        sessions: prev.sessions.map((s) =>
+          s.id === sessionId ? { ...s, chatLog: [...s.chatLog, fullMsg] } : s
+        ),
+      }));
+    },
+    []
+  );
+
+  const addBlockToSession = useCallback((sessionId: string, block: SessionBlock) => {
+    setState((prev) => ({
+      ...prev,
+      sessions: prev.sessions.map((s) =>
+        s.id === sessionId ? { ...s, blocks: [...s.blocks, block] } : s
+      ),
+    }));
+  }, []);
+
+  const removeBlockFromSession = useCallback((sessionId: string, blockId: string) => {
+    setState((prev) => ({
+      ...prev,
+      sessions: prev.sessions.map((s) =>
+        s.id === sessionId
+          ? { ...s, blocks: s.blocks.filter((b) => b.id !== blockId) }
+          : s
+      ),
+    }));
+  }, []);
+
+  const appendSetToBlock = useCallback(
+    (sessionId: string, blockId: string, set: LoggedSet, markCompleted = false) => {
+      setState((prev) => ({
+        ...prev,
+        sessions: prev.sessions.map((s) => {
+          if (s.id !== sessionId) return s;
+          return {
+            ...s,
+            blocks: s.blocks.map((b) => {
+              if (b.id !== blockId) return b;
+              return {
+                ...b,
+                sets: [...b.sets, set],
+                completedAt: markCompleted ? new Date().toISOString() : b.completedAt,
+              };
+            }),
+          };
+        }),
+      }));
+    },
+    []
+  );
+
+  const removeLastSetFromBlock = useCallback((sessionId: string, blockId: string) => {
+    setState((prev) => ({
+      ...prev,
+      sessions: prev.sessions.map((s) => {
+        if (s.id !== sessionId) return s;
+        return {
+          ...s,
+          blocks: s.blocks.map((b) => {
+            if (b.id !== blockId || b.sets.length === 0) return b;
+            return { ...b, sets: b.sets.slice(0, -1), completedAt: undefined };
+          }),
+          chatLog: s.chatLog.length > 1 ? s.chatLog.slice(0, -1) : s.chatLog,
+        };
+      }),
+    }));
+  }, []);
+
+  const completeBlock = useCallback((sessionId: string, blockId: string) => {
+    setState((prev) => ({
+      ...prev,
+      sessions: prev.sessions.map((s) => {
+        if (s.id !== sessionId) return s;
+        return {
+          ...s,
+          blocks: s.blocks
+            .filter((b) => b.id !== blockId || b.sets.length > 0)
+            .map((b) =>
+              b.id === blockId ? { ...b, completedAt: new Date().toISOString() } : b
+            ),
+        };
+      }),
+    }));
+  }, []);
+
+  const rateBlock = useCallback(
+    (
+      sessionId: string,
+      blockId: string,
+      rating: { effort: number | null; enjoyment: Enjoyment | null }
+    ) => {
+      setState((prev) => ({
+        ...prev,
+        sessions: prev.sessions.map((s) =>
+          s.id !== sessionId
+            ? s
+            : { ...s, blocks: s.blocks.map((b) => (b.id === blockId ? { ...b, ...rating } : b)) }
+        ),
+      }));
+    },
+    []
+  );
+
+  const updateProfile = useCallback((patch: Partial<UserProfile>) => {
+    setState((prev) => ({ ...prev, profile: { ...prev.profile, ...patch } }));
+  }, []);
+
+  const finishSession = useCallback(
+    (
+      sessionId: string,
+      summary: {
+        exhaustion: number | null;
+        sleepQuality: number | null;
+        ateBefore: boolean | null;
+        wheyTiming: WheyTiming | null;
+        notes?: string;
+      }
+    ) => {
+      const endIso = new Date().toISOString();
+      setState((prev) => ({
+        ...prev,
+        activeSessionId: prev.activeSessionId === sessionId ? null : prev.activeSessionId,
+        sessions: prev.sessions.map((s) => {
+          if (s.id !== sessionId) return s;
+          const mins = Math.max(
+            1,
+            Math.round((new Date(endIso).getTime() - new Date(s.startTime).getTime()) / 60000)
+          );
+          const cleanBlocks = s.blocks.filter((b) => b.sets.length > 0);
+          return {
+            ...s,
+            blocks: cleanBlocks,
+            endTime: endIso,
+            durationMin: mins,
+            exhaustion: summary.exhaustion,
+            sleepQuality: summary.sleepQuality,
+            ateBefore: summary.ateBefore,
+            wheyTiming: summary.wheyTiming,
+            notes: summary.notes ?? s.notes,
+          };
+        }),
+      }));
+    },
+    []
+  );
+
+  const discardActiveSession = useCallback((sessionId: string) => {
+    setState((prev) => ({
+      ...prev,
+      activeSessionId: null,
+      sessions: prev.sessions.filter((s) => s.id !== sessionId),
+    }));
+  }, []);
+
+  const updateLoggedSet = useCallback(
+    (sessionId: string, setId: string, patch: Partial<LoggedSet>) => {
+      setState((prev) => ({
+        ...prev,
+        sessions: prev.sessions.map((s) => {
+          if (s.id !== sessionId) return s;
+          return {
+            ...s,
+            blocks: s.blocks.map((b) => ({
+              ...b,
+              sets: b.sets.map((st) => (st.id === setId ? { ...st, ...patch } : st)),
+            })),
+          };
+        }),
+      }));
+    },
+    []
+  );
+
+  const addExercise = useCallback((exercise: Omit<Exercise, 'id'>) => {
+    const newEx: Exercise = { ...exercise, id: uid('ex') };
+    setState((prev) => ({
+      ...prev,
+      exercises: [...prev.exercises, newEx],
+    }));
+    return newEx;
+  }, []);
+
+  const updateRoutineDay = useCallback(
+    (routineId: string, dayId: string, updater: (day: RoutineDay) => RoutineDay) => {
+      setState((prev) => ({
+        ...prev,
+        routines: prev.routines.map((r) => {
+          if (r.id !== routineId) return r;
+          return {
+            ...r,
+            days: r.days.map((d) => (d.id === dayId ? updater(d) : d)),
+          };
+        }),
+      }));
+    },
+    []
+  );
+
+  const addDayToRoutine = useCallback(
+    (routineId: string, name: string, splitGroup: SplitGroup) => {
+      const newDayId = uid('day');
+      setState((prev) => ({
+        ...prev,
+        routines: prev.routines.map((r) => {
+          if (r.id !== routineId) return r;
+          return {
+            ...r,
+            days: [
+              ...r.days,
+              {
+                id: newDayId,
+                name,
+                splitGroup,
+                order: r.days.length + 1,
+                exercises: [],
+              },
+            ],
+          };
+        }),
+      }));
+      return newDayId;
+    },
+    []
+  );
+
+  const renameRoutineDay = useCallback(
+    (routineId: string, dayId: string, name: string, splitGroup: SplitGroup) => {
+      updateRoutineDay(routineId, dayId, (day) => ({ ...day, name, splitGroup }));
+    },
+    [updateRoutineDay]
+  );
+
+  const removeDayFromRoutine = useCallback((routineId: string, dayId: string) => {
+    setState((prev) => ({
+      ...prev,
+      routines: prev.routines.map((r) => {
+        if (r.id !== routineId || r.days.length <= 1) return r;
+        return {
+          ...r,
+          days: r.days
+            .filter((d) => d.id !== dayId)
+            .map((d, idx) => ({ ...d, order: idx + 1 })),
+        };
+      }),
+    }));
+  }, []);
+
+  const addExerciseToDay = useCallback(
+    (routineId: string, dayId: string, planned: Omit<PlannedExercise, 'id'>) => {
+      updateRoutineDay(routineId, dayId, (day) => ({
+        ...day,
+        exercises: [...day.exercises, { ...planned, id: uid('pe') }],
+      }));
+    },
+    [updateRoutineDay]
+  );
+
+  const removeExerciseFromDay = useCallback(
+    (routineId: string, dayId: string, plannedId: string) => {
+      updateRoutineDay(routineId, dayId, (day) => ({
+        ...day,
+        exercises: day.exercises.filter((p) => p.id !== plannedId),
+      }));
+    },
+    [updateRoutineDay]
+  );
+
+  const moveExerciseInDay = useCallback(
+    (routineId: string, dayId: string, plannedId: string, direction: -1 | 1) => {
+      updateRoutineDay(routineId, dayId, (day) => {
+        const idx = day.exercises.findIndex((p) => p.id === plannedId);
+        const nextIdx = idx + direction;
+        if (idx < 0 || nextIdx < 0 || nextIdx >= day.exercises.length) return day;
+        const copy = [...day.exercises];
+        const [item] = copy.splice(idx, 1);
+        copy.splice(nextIdx, 0, item);
+        return { ...day, exercises: copy };
+      });
+    },
+    [updateRoutineDay]
+  );
+
+  const updatePlannedExercise = useCallback(
+    (
+      routineId: string,
+      dayId: string,
+      plannedId: string,
+      patch: Partial<PlannedExercise>
+    ) => {
+      updateRoutineDay(routineId, dayId, (day) => ({
+        ...day,
+        exercises: day.exercises.map((p) => (p.id === plannedId ? { ...p, ...patch } : p)),
+      }));
+    },
+    [updateRoutineDay]
+  );
+
+  const addRoutine = useCallback((routine: Omit<Routine, 'id'>) => {
+    const created: Routine = { ...routine, id: uid('rut') };
+    setState((prev) => ({
+      ...prev,
+      routines: [...prev.routines, created],
+      activeRoutineId: created.id,
+    }));
+  }, []);
+
+  const addMeasurement = useCallback((measurement: Omit<BodyMeasurement, 'id'>) => {
+    const created: BodyMeasurement = { ...measurement, id: uid('meas') };
+    setState((prev) => ({
+      ...prev,
+      measurements: [created, ...prev.measurements].sort((a, b) =>
+        b.date.localeCompare(a.date)
+      ),
+    }));
+  }, []);
+
+  const deleteMeasurement = useCallback((id: string) => {
+    setState((prev) => ({
+      ...prev,
+      measurements: prev.measurements.filter((m) => m.id !== id),
+    }));
+  }, []);
+
+  const toggleProteinForDate = useCallback((date: string, reachedGoal: boolean) => {
+    setState((prev) => {
+      const exists = prev.proteinLogs.some((p) => p.date === date);
+      const nextLogs = exists
+        ? prev.proteinLogs.map((p) => (p.date === date ? { ...p, reachedGoal } : p))
+        : [{ date, reachedGoal }, ...prev.proteinLogs];
+      return { ...prev, proteinLogs: nextLogs };
+    });
+  }, []);
+
+  const exportBackupJson = useCallback(() => {
+    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `gymcito-respaldo-${getTodayISO()}.json`;
+    // Algunos navegadores (Firefox, Safari en iOS) necesitan el enlace en el documento
+    // y que la URL siga viva un momento para que la descarga arranque.
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      a.remove();
+      URL.revokeObjectURL(url);
+    }, 1000);
+  }, [state]);
+
+  const importBackupJson = useCallback((jsonText: string): { ok: boolean; error?: string } => {
+    try {
+      const normalized = normalizeState(JSON.parse(jsonText));
+      if (!normalized) {
+        return { ok: false, error: 'El archivo no tiene un formato válido de Gymcito.' };
+      }
+      setState(normalized);
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'No se pudo leer el archivo JSON.' };
+    }
+  }, []);
+
+  const resetToSeed = useCallback(() => {
+    setState(INITIAL_APP_STATE);
+    try {
+      sessionStorage.clear();
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  return {
+    state,
+    storageWarning,
+    activeRoutine,
+    activeSession,
+    setActiveRoutine,
+    startSession,
+    appendChatMessage,
+    addBlockToSession,
+    removeBlockFromSession,
+    appendSetToBlock,
+    removeLastSetFromBlock,
+    completeBlock,
+    rateBlock,
+    updateProfile,
+    finishSession,
+    discardActiveSession,
+    updateLoggedSet,
+    addExercise,
+    addDayToRoutine,
+    renameRoutineDay,
+    removeDayFromRoutine,
+    addExerciseToDay,
+    removeExerciseFromDay,
+    moveExerciseInDay,
+    updatePlannedExercise,
+    addRoutine,
+    addMeasurement,
+    deleteMeasurement,
+    toggleProteinForDate,
+    exportBackupJson,
+    importBackupJson,
+    resetToSeed,
+  };
+}
+
+export type GymStore = ReturnType<typeof useGymStore>;

@@ -1,0 +1,18 @@
+node_modules
+dist
+.DS_Store
+*.local
+.env
+.env.*
+
+# AWS Amplify Gen 3: salida de build y estado local (nunca al repositorio)
+/.amplify/
+.secrets/
+amplify.local.json
+
+# Documentos personales: no subir al repositorio
+*.pdf
+Plan app gimnasio.md
+
+# Datos personales reales (se cargan en local o a tu cuenta tras el login)
+/private/

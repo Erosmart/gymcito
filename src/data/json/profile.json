@@ -1,0 +1,12 @@
+{
+  "name": "",
+  "birthDate": "",
+  "heightCm": null,
+  "heightToConfirm": false,
+  "proteinGoalMin": 100,
+  "proteinGoalMax": 140,
+  "monthlyWeightGainGoal": "0,5 a 1 kg/mes",
+  "preferSplitUpperLower": true,
+  "weightKg": null,
+  "onboardingDone": false
+}

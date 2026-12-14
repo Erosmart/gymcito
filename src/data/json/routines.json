@@ -1,0 +1,601 @@
+[
+  {
+    "id": "rutina-propuesta",
+    "name": "Rutina propuesta · Superior / Inferior",
+    "description": "4 días separando tren superior e inferior (frecuencia 2 por músculo, prioridad brazo y espalda).",
+    "startDate": "2026-12-07",
+    "days": [
+      {
+        "id": "prop-sup-a",
+        "name": "Superior A",
+        "splitGroup": "upper",
+        "order": 1,
+        "exercises": [
+          {
+            "id": "pa1",
+            "exerciseId": "press-pecho-sentado",
+            "sets": 4,
+            "repMin": 8,
+            "repMax": 12,
+            "restSec": 120
+          },
+          {
+            "id": "pa2",
+            "exerciseId": "jalon-pecho",
+            "sets": 4,
+            "repMin": 8,
+            "repMax": 12,
+            "restSec": 120,
+            "notes": "Nuevo"
+          },
+          {
+            "id": "pa3",
+            "exerciseId": "press-militar-maquina",
+            "sets": 3,
+            "repMin": 8,
+            "repMax": 12,
+            "restSec": 120
+          },
+          {
+            "id": "pa4",
+            "exerciseId": "remo-maquina",
+            "sets": 4,
+            "repMin": 8,
+            "repMax": 12,
+            "restSec": 120,
+            "notes": "Nuevo"
+          },
+          {
+            "id": "pa5",
+            "exerciseId": "vuelos-laterales",
+            "sets": 3,
+            "repMin": 12,
+            "repMax": 15,
+            "restSec": 75
+          },
+          {
+            "id": "pa6",
+            "exerciseId": "banco-scott",
+            "sets": 4,
+            "repMin": 8,
+            "repMax": 12,
+            "restSec": 90
+          },
+          {
+            "id": "pa7",
+            "exerciseId": "press-frances",
+            "sets": 3,
+            "repMin": 8,
+            "repMax": 12,
+            "restSec": 90
+          }
+        ]
+      },
+      {
+        "id": "prop-inf-a",
+        "name": "Inferior A",
+        "splitGroup": "lower",
+        "order": 2,
+        "exercises": [
+          {
+            "id": "pi1",
+            "exerciseId": "prensa-45",
+            "sets": 4,
+            "repMin": 8,
+            "repMax": 12,
+            "restSec": 150
+          },
+          {
+            "id": "pi2",
+            "exerciseId": "peso-muerto-rumano",
+            "sets": 3,
+            "repMin": 10,
+            "repMax": 12,
+            "restSec": 120,
+            "notes": "Nuevo"
+          },
+          {
+            "id": "pi3",
+            "exerciseId": "banca-cuadriceps",
+            "sets": 4,
+            "repMin": 10,
+            "repMax": 12,
+            "restSec": 120
+          },
+          {
+            "id": "pi4",
+            "exerciseId": "banca-isquios",
+            "sets": 3,
+            "repMin": 10,
+            "repMax": 12,
+            "restSec": 120
+          },
+          {
+            "id": "pi5",
+            "exerciseId": "pantorrilla-sentado",
+            "sets": 4,
+            "repMin": 12,
+            "repMax": 15,
+            "restSec": 75
+          },
+          {
+            "id": "pi6",
+            "exerciseId": "abdominales-cortos",
+            "sets": 3,
+            "repMin": 15,
+            "repMax": 20,
+            "restSec": 60
+          }
+        ]
+      },
+      {
+        "id": "prop-sup-b",
+        "name": "Superior B",
+        "splitGroup": "upper",
+        "order": 3,
+        "exercises": [
+          {
+            "id": "pb1",
+            "exerciseId": "dominadas-asistidas",
+            "sets": 3,
+            "repMin": 6,
+            "repMax": 10,
+            "restSec": 120
+          },
+          {
+            "id": "pb2",
+            "exerciseId": "press-inclinado-mancuernas",
+            "sets": 4,
+            "repMin": 8,
+            "repMax": 12,
+            "restSec": 120
+          },
+          {
+            "id": "pb3",
+            "exerciseId": "remo-mancuerna",
+            "sets": 4,
+            "repMin": 8,
+            "repMax": 12,
+            "restSec": 90
+          },
+          {
+            "id": "pb4",
+            "exerciseId": "mariposa",
+            "sets": 3,
+            "repMin": 12,
+            "repMax": 15,
+            "restSec": 90
+          },
+          {
+            "id": "pb5",
+            "exerciseId": "elevacion-lateral-polea",
+            "sets": 3,
+            "repMin": 12,
+            "repMax": 15,
+            "restSec": 75
+          },
+          {
+            "id": "pb6",
+            "exerciseId": "curl-inclinado",
+            "sets": 3,
+            "repMin": 8,
+            "repMax": 12,
+            "restSec": 90
+          },
+          {
+            "id": "pb7",
+            "exerciseId": "fondera",
+            "sets": 3,
+            "repMin": 10,
+            "repMax": 15,
+            "restSec": 90
+          }
+        ]
+      },
+      {
+        "id": "prop-inf-b",
+        "name": "Inferior B",
+        "splitGroup": "lower",
+        "order": 4,
+        "exercises": [
+          {
+            "id": "pib1",
+            "exerciseId": "sentadilla-smith",
+            "sets": 4,
+            "repMin": 8,
+            "repMax": 12,
+            "restSec": 150
+          },
+          {
+            "id": "pib2",
+            "exerciseId": "banca-isquios",
+            "sets": 3,
+            "repMin": 10,
+            "repMax": 12,
+            "restSec": 120
+          },
+          {
+            "id": "pib3",
+            "exerciseId": "patada-gluteos-polea",
+            "sets": 3,
+            "repMin": 10,
+            "repMax": 15,
+            "restSec": 75
+          },
+          {
+            "id": "pib4",
+            "exerciseId": "banca-cuadriceps",
+            "sets": 3,
+            "repMin": 12,
+            "repMax": 15,
+            "restSec": 120
+          },
+          {
+            "id": "pib5",
+            "exerciseId": "pantorrilla-sentado",
+            "sets": 4,
+            "repMin": 12,
+            "repMax": 15,
+            "restSec": 75
+          },
+          {
+            "id": "pib6",
+            "exerciseId": "plancha-baja",
+            "sets": 3,
+            "targetTimeSec": 30,
+            "restSec": 60
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "rutina-actual",
+    "name": "Rutina actual del gimnasio",
+    "description": "Plan vigente del 5/12/2026 al 8/1/2027 cargado tal cual del gimnasio.",
+    "startDate": "2026-12-05",
+    "endDate": "2027-01-08",
+    "days": [
+      {
+        "id": "act-d1",
+        "name": "Día 1",
+        "splitGroup": "full",
+        "order": 1,
+        "exercises": [
+          {
+            "id": "a1-1",
+            "exerciseId": "escaladores",
+            "sets": 3,
+            "repMin": 20,
+            "repMax": 20,
+            "restSec": 45
+          },
+          {
+            "id": "a1-2",
+            "exerciseId": "abdominales-cortos",
+            "sets": 3,
+            "repMin": 20,
+            "repMax": 20,
+            "restSec": 45
+          },
+          {
+            "id": "a1-3",
+            "exerciseId": "abdominales-bisagra",
+            "sets": 3,
+            "repMin": 10,
+            "repMax": 10,
+            "restSec": 45
+          },
+          {
+            "id": "a1-4",
+            "exerciseId": "abdominales-oblicuos",
+            "sets": 3,
+            "repMin": 10,
+            "repMax": 10,
+            "restSec": 45
+          },
+          {
+            "id": "a1-5",
+            "exerciseId": "banca-cuadriceps",
+            "sets": 4,
+            "repMin": 12,
+            "repMax": 12,
+            "restSec": 120
+          },
+          {
+            "id": "a1-6",
+            "exerciseId": "press-militar-maquina",
+            "sets": 4,
+            "repMin": 12,
+            "repMax": 12,
+            "restSec": 120
+          },
+          {
+            "id": "a1-7",
+            "exerciseId": "sentadilla-isometrica",
+            "sets": 4,
+            "targetTimeSec": 45,
+            "restSec": 90
+          },
+          {
+            "id": "a1-8",
+            "exerciseId": "vuelos-laterales",
+            "sets": 4,
+            "repMin": 12,
+            "repMax": 12,
+            "restSec": 75
+          },
+          {
+            "id": "a1-9",
+            "exerciseId": "banca-pantorrillas",
+            "sets": 4,
+            "repMin": 12,
+            "repMax": 12,
+            "restSec": 75
+          },
+          {
+            "id": "a1-10",
+            "exerciseId": "subir-bajar-step",
+            "sets": 4,
+            "repMin": 10,
+            "repMax": 10,
+            "restSec": 90
+          },
+          {
+            "id": "a1-11",
+            "exerciseId": "vuelos-frontales",
+            "sets": 4,
+            "repMin": 12,
+            "repMax": 12,
+            "restSec": 75
+          },
+          {
+            "id": "a1-12",
+            "exerciseId": "encogimiento-hombro-barra",
+            "sets": 4,
+            "repMin": 12,
+            "repMax": 12,
+            "restSec": 90
+          }
+        ]
+      },
+      {
+        "id": "act-d2",
+        "name": "Día 2",
+        "splitGroup": "full",
+        "order": 2,
+        "exercises": [
+          {
+            "id": "a2-1",
+            "exerciseId": "banco-lumbar",
+            "sets": 4,
+            "repMin": 15,
+            "repMax": 15,
+            "restSec": 90
+          },
+          {
+            "id": "a2-2",
+            "exerciseId": "press-pecho-sentado",
+            "sets": 4,
+            "repMin": 12,
+            "repMax": 12,
+            "restSec": 120
+          },
+          {
+            "id": "a2-3",
+            "exerciseId": "curl-martillo",
+            "sets": 4,
+            "repMin": 12,
+            "repMax": 12,
+            "restSec": 90
+          },
+          {
+            "id": "a2-4",
+            "exerciseId": "curl-21",
+            "sets": 4,
+            "repMin": 12,
+            "repMax": 12,
+            "restSec": 90
+          },
+          {
+            "id": "a2-5",
+            "exerciseId": "mariposa",
+            "sets": 4,
+            "repMin": 12,
+            "repMax": 12,
+            "restSec": 90
+          },
+          {
+            "id": "a2-6",
+            "exerciseId": "press-inclinado-mancuernas",
+            "sets": 4,
+            "repMin": 12,
+            "repMax": 12,
+            "restSec": 120
+          },
+          {
+            "id": "a2-7",
+            "exerciseId": "banca-isquios",
+            "sets": 4,
+            "repMin": 12,
+            "repMax": 12,
+            "restSec": 120
+          },
+          {
+            "id": "a2-8",
+            "exerciseId": "banca-convergente",
+            "sets": 4,
+            "repMin": 12,
+            "repMax": 12,
+            "restSec": 120
+          },
+          {
+            "id": "a2-9",
+            "exerciseId": "patada-gluteos-polea",
+            "sets": 4,
+            "repMin": 10,
+            "repMax": 10,
+            "restSec": 75
+          }
+        ]
+      },
+      {
+        "id": "act-d3",
+        "name": "Día 3",
+        "splitGroup": "full",
+        "order": 3,
+        "exercises": [
+          {
+            "id": "a3-1",
+            "exerciseId": "plancha-alta",
+            "sets": 3,
+            "targetTimeSec": 30,
+            "restSec": 60
+          },
+          {
+            "id": "a3-2",
+            "exerciseId": "plancha-baja",
+            "sets": 3,
+            "targetTimeSec": 30,
+            "restSec": 60
+          },
+          {
+            "id": "a3-3",
+            "exerciseId": "plancha-subo-bajo",
+            "sets": 3,
+            "repMin": 8,
+            "repMax": 8,
+            "restSec": 60
+          },
+          {
+            "id": "a3-4",
+            "exerciseId": "banca-isquios",
+            "sets": 4,
+            "repMin": 12,
+            "repMax": 12,
+            "restSec": 120
+          },
+          {
+            "id": "a3-5",
+            "exerciseId": "fondera",
+            "sets": 4,
+            "repMin": 15,
+            "repMax": 15,
+            "restSec": 90
+          },
+          {
+            "id": "a3-6",
+            "exerciseId": "sillon-abductor",
+            "sets": 4,
+            "repMin": 12,
+            "repMax": 12,
+            "restSec": 75
+          },
+          {
+            "id": "a3-7",
+            "exerciseId": "curl-alternado",
+            "sets": 4,
+            "repMin": 12,
+            "repMax": 12,
+            "restSec": 90
+          },
+          {
+            "id": "a3-8",
+            "exerciseId": "press-frances",
+            "sets": 4,
+            "repMin": 10,
+            "repMax": 10,
+            "restSec": 90
+          },
+          {
+            "id": "a3-9",
+            "exerciseId": "prensa-45",
+            "sets": 4,
+            "repMin": 12,
+            "repMax": 12,
+            "restSec": 150
+          },
+          {
+            "id": "a3-10",
+            "exerciseId": "banco-scott",
+            "sets": 4,
+            "repMin": 12,
+            "repMax": 12,
+            "restSec": 90
+          }
+        ]
+      },
+      {
+        "id": "act-d4",
+        "name": "Día 4",
+        "splitGroup": "full",
+        "order": 4,
+        "exercises": [
+          {
+            "id": "a4-1",
+            "exerciseId": "banco-scott",
+            "sets": 4,
+            "repMin": 8,
+            "repMax": 8,
+            "restSec": 90
+          },
+          {
+            "id": "a4-2",
+            "exerciseId": "dominadas",
+            "sets": 4,
+            "repMin": 10,
+            "repMax": 10,
+            "restSec": 150
+          },
+          {
+            "id": "a4-3",
+            "exerciseId": "curl-inclinado",
+            "sets": 4,
+            "repMin": 8,
+            "repMax": 8,
+            "restSec": 90
+          },
+          {
+            "id": "a4-4",
+            "exerciseId": "remo-mancuerna",
+            "sets": 4,
+            "repMin": 6,
+            "repMax": 6,
+            "restSec": 90
+          },
+          {
+            "id": "a4-5",
+            "exerciseId": "sentadilla-smith",
+            "sets": 4,
+            "repMin": 8,
+            "repMax": 8,
+            "restSec": 150
+          },
+          {
+            "id": "a4-6",
+            "exerciseId": "elevacion-frontal-polea",
+            "sets": 4,
+            "repMin": 8,
+            "repMax": 8,
+            "restSec": 75
+          },
+          {
+            "id": "a4-7",
+            "exerciseId": "sentadilla-isometrica",
+            "sets": 4,
+            "targetTimeSec": 45,
+            "restSec": 90
+          },
+          {
+            "id": "a4-8",
+            "exerciseId": "elevacion-lateral-polea",
+            "sets": 4,
+            "repMin": 8,
+            "repMax": 8,
+            "restSec": 75
+          }
+        ]
+      }
+    ]
+  }
+]
