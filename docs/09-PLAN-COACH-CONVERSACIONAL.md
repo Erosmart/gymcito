@@ -44,18 +44,18 @@ Lo que está bien y no hay que rehacer: la conexión con ElevenLabs, el token po
 Objetivo: tocar el botón y que diga algo como "Hola Eros. Hoy te toca Superior A, la última vez
 fue el martes. Arrancamos con press militar, tres series con siete kilos y medio. ¿Dale?".
 
-- [ ] **Contexto al conectar.** En `useVoiceCoach.ts`, antes de `Conversation.startSession`, armar
+- [x] **Contexto al conectar.** En `useVoiceCoach.ts`, antes de `Conversation.startSession`, armar
       un resumen con una función nueva `buildCoachContext(state)` (en `src/voice/coachContext.ts`):
       día que toca, días desde la última sesión, primer ejercicio con su peso sugerido, si hay
       sesión en curso y qué falta, si hoy ya entrenó. Pasarlo en `dynamicVariables`
       (`today_plan`, `next_exercise`, `session_state`, `last_session`).
-- [ ] **Saludo según el estado.** Cuatro casos, armados en el cliente y pasados como
+- [x] **Saludo según el estado.** Cuatro casos, armados en el cliente y pasados como
       `overrides.agent.firstMessage`:
       sin sesión y toca un día → propone el día; sesión en curso → "seguimos con X, te falta Y";
       ya entrenó hoy → ofrece anotar peso o proteína; sin rutina → pregunta qué quiere hacer.
       Verificar en la configuración del agente que los `overrides` de primer mensaje estén
       permitidos (hoy solo se usan para inglés).
-- [ ] **Prompt nuevo** en `scripts/create-voice-agent.mjs`. Cambia el rol de "convertir lo que dice
+- [x] **Prompt nuevo** en `scripts/create-voice-agent.mjs`. Cambia el rol de "convertir lo que dice
       en datos" a "llevar la sesión". Reglas a agregar:
       - Proponer siempre el siguiente paso: qué ejercicio, cuántas series, con qué peso.
       - Tras guardar una serie: decir cuántas faltan y arrancar el descanso.
@@ -63,7 +63,10 @@ fue el martes. Arrancamos con press militar, tres series con siete kilos y medio
       - Si el usuario pregunta ("¿qué me toca?", "¿con cuánto?", "está ocupada la máquina"),
         responder con las herramientas, nunca de memoria.
       - Mantener lo actual: una oración, no inventar datos, sin consejos médicos.
-- [ ] Volver a correr `node scripts/create-voice-agent.mjs` para actualizar el agente.
+- [x] Volver a correr `node scripts/create-voice-agent.mjs` para actualizar el agente.
+
+**Hecho el 14/12/2026.** `src/voice/coachContext.ts` arma el saludo y las variables; el prompt
+nuevo está en el agente. Prueba de los cuatro estados: `npm run check:coach`.
 
 Listo cuando: al abrir la voz sin sesión, el coach nombra el día correcto y el primer ejercicio con
 su peso sin que el usuario pregunte.

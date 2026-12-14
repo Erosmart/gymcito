@@ -4,6 +4,7 @@ import { BACKEND_ENABLED, backend } from '../auth/backend';
 import type { GymStore } from '../store/useGymStore';
 import type { AppLanguage } from '../types/gym';
 import { createClientTools, createVoiceToolMemory } from './clientTools';
+import { buildCoachContext } from './coachContext';
 
 export type VoiceStatus = 'idle' | 'connecting' | 'listening' | 'speaking';
 
@@ -157,6 +158,11 @@ export function useVoiceCoach(store: GymStore, language: AppLanguage, userName?:
 
       const tools = createClientTools(() => storeRef.current, memoryRef.current, language);
       const name = userName?.trim() || storeRef.current.state.profile.name?.trim() || '';
+      // El coach habla primero y propone el paso siguiente según el estado de hoy.
+      const coach = buildCoachContext(
+        { ...storeRef.current.state, profile: { ...storeRef.current.state.profile, name } },
+        language
+      );
 
       const conversation = await Conversation.startSession({
         conversationToken: token,
@@ -165,16 +171,14 @@ export function useVoiceCoach(store: GymStore, language: AppLanguage, userName?:
         dynamicVariables: {
           user_name: name || (language === 'es' ? 'crack' : 'champ'),
           app_language: language,
+          ...coach.dynamicVariables,
         },
-        overrides:
-          language === 'en'
-            ? {
-                agent: {
-                  language: 'en',
-                  firstMessage: "Hi! Tell me what you did and I'll log it.",
-                },
-              }
-            : undefined,
+        overrides: {
+          agent: {
+            language,
+            firstMessage: coach.firstMessage,
+          },
+        },
         onConnect: () => setStatus('listening'),
         onModeChange: ({ mode }) => {
           if (conversationRef.current) setStatus(mode === 'speaking' ? 'speaking' : 'listening');

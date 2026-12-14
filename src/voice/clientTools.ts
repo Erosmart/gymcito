@@ -21,6 +21,7 @@ import {
   getTodayISO,
   uid,
 } from '../utils/calculations';
+import { pickDayForToday } from './coachContext';
 import { matchExercise } from './matchExercise';
 
 /**
@@ -115,22 +116,7 @@ export function createClientTools(
   };
 
   /** Día que toca: el de la sesión en curso, o el siguiente al último entrenado de la rutina. */
-  const dayForToday = (): RoutineDay | undefined => {
-    const routine = activeRoutine();
-    if (!routine || routine.days.length === 0) return undefined;
-    const session = currentSession();
-    if (session?.routineDayId) {
-      const d = routine.days.find((x) => x.id === session.routineDayId);
-      if (d) return d;
-    }
-    const days = [...routine.days].sort((a, b) => a.order - b.order);
-    const last = [...state().sessions]
-      .filter((s) => s.routineId === routine.id && s.routineDayId && s.endTime)
-      .sort((a, b) => b.startTime.localeCompare(a.startTime))[0];
-    if (!last) return days[0];
-    const idx = days.findIndex((d) => d.id === last.routineDayId);
-    return days[(idx + 1) % days.length] ?? days[0];
-  };
+  const dayForToday = (): RoutineDay | undefined => pickDayForToday(state(), currentSession());
 
   const startSessionInternal = (dayName: string): { sessionId: string; dayName: string; created: boolean } => {
     const existing = currentSessionId();
