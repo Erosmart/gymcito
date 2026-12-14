@@ -64,6 +64,10 @@ function normalizeState(input: unknown): AppState | null {
   return {
     version: typeof parsed.version === 'number' ? parsed.version : INITIAL_APP_STATE.version,
     profile: { ...INITIAL_APP_STATE.profile, ...(parsed.profile ?? {}) },
+    reference:
+      parsed.reference && typeof parsed.reference === 'object'
+        ? parsed.reference
+        : INITIAL_APP_STATE.reference,
     exercises: parsed.exercises,
     routines,
     activeRoutineId,
@@ -79,6 +83,7 @@ function normalizeState(input: unknown): AppState | null {
       },
     })),
     proteinLogs: Array.isArray(parsed.proteinLogs) ? parsed.proteinLogs : [],
+    creatineLogs: Array.isArray(parsed.creatineLogs) ? parsed.creatineLogs : [],
   };
 }
 
@@ -159,6 +164,8 @@ export function useGymStore() {
       splitGroup: SplitGroup;
       ateBefore: boolean | null;
       wheyTiming: WheyTiming | null;
+      /** Primer mensaje del chat, ya traducido por la pantalla. */
+      intro?: { text: string; detail?: string };
     }) => {
       const nowIso = new Date().toISOString();
       const newSession: Session = {
@@ -180,8 +187,10 @@ export function useGymStore() {
           {
             id: uid('msg'),
             sender: 'app',
-            text: `Arrancamos ${opts.routineDayName}.`,
-            detail: 'Elegí el primer ejercicio abajo. Todo queda guardado con horario automático.',
+            text: opts.intro?.text ?? `Arrancamos ${opts.routineDayName}.`,
+            detail:
+              opts.intro?.detail ??
+              'Elegí el primer ejercicio abajo. Todo queda guardado con horario automático.',
             timestamp: nowIso,
           },
         ],
@@ -539,6 +548,44 @@ export function useGymStore() {
     });
   }, []);
 
+  const toggleCreatineForDate = useCallback((date: string, taken: boolean) => {
+    setState((prev) => {
+      const logs = prev.creatineLogs ?? [];
+      const exists = logs.some((c) => c.date === date);
+      const nextLogs = exists
+        ? logs.map((c) => (c.date === date ? { ...c, taken } : c))
+        : [{ date, taken }, ...logs];
+      return { ...prev, creatineLogs: nextLogs };
+    });
+  }, []);
+
+  /**
+   * Anota el peso corporal de un día (hoy por defecto) en Cuerpo y en el perfil.
+   * Si ese día ya tiene una medición, le actualiza el peso en vez de duplicarla.
+   */
+  const logBodyWeight = useCallback((weightKg: number, date: string = getTodayISO()) => {
+    setState((prev) => {
+      const existing = prev.measurements.find((m) => m.date === date);
+      const measurements = existing
+        ? prev.measurements.map((m) => (m.id === existing.id ? { ...m, weightKg } : m))
+        : [
+            {
+              id: uid('meas'),
+              date,
+              weightKg,
+              conditions: {
+                fasting: false,
+                morning: false,
+                afterBathroom: false,
+                noWorkout: false,
+              },
+            } satisfies BodyMeasurement,
+            ...prev.measurements,
+          ].sort((a, b) => b.date.localeCompare(a.date));
+      return { ...prev, measurements, profile: { ...prev.profile, weightKg } };
+    });
+  }, []);
+
   const exportBackupJson = useCallback(() => {
     const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -567,6 +614,12 @@ export function useGymStore() {
     } catch {
       return { ok: false, error: 'No se pudo leer el archivo JSON.' };
     }
+  }, []);
+
+  /** Reemplaza todo el estado (por ejemplo, con el de la nube). Ignora datos con forma inválida. */
+  const replaceState = useCallback((next: AppState) => {
+    const normalized = normalizeState(next);
+    if (normalized) setState(normalized);
   }, []);
 
   const resetToSeed = useCallback(() => {
@@ -608,8 +661,11 @@ export function useGymStore() {
     addMeasurement,
     deleteMeasurement,
     toggleProteinForDate,
+    toggleCreatineForDate,
+    logBodyWeight,
     exportBackupJson,
     importBackupJson,
+    replaceState,
     resetToSeed,
   };
 }

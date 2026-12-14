@@ -6,9 +6,42 @@
     <meta name="theme-color" content="#070b14" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <title>Gymcito · Registro de entrenamiento</title>
+    <title>Gymcito · Gym training log / Registro de entrenamiento</title>
+    <meta
+      name="description"
+      content="Gymcito logs every set, how hard it felt, your body weight, measurements and daily protein, then tells you what weight to lift next time. Works offline. Free and open source."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Gymcito" />
+    <meta property="og:title" content="Gymcito · Your training, actually measured" />
+    <meta
+      property="og:description"
+      content="Log sets one-handed, rate your effort from 1 to 10, track body weight, measurements and protein, and get your next weight suggested. Works offline."
+    />
+    <meta property="og:locale" content="es_AR" />
+    <meta property="og:locale:alternate" content="en_US" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="Gymcito · Your training, actually measured" />
+    <meta
+      name="twitter:description"
+      content="Log sets one-handed, rate your effort, track body weight and protein, and get your next weight suggested."
+    />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <script>
+      // Idioma del documento antes de que cargue React: el guardado en el perfil o el del navegador.
+      (function () {
+        var lang;
+        try {
+          var saved = JSON.parse(localStorage.getItem('gymcito_app_state_v1') || 'null');
+          lang = saved && saved.profile && saved.profile.language;
+        } catch (e) {}
+        if (lang !== 'es' && lang !== 'en') {
+          lang = (navigator.language || 'es').toLowerCase().indexOf('es') === 0 ? 'es' : 'en';
+        }
+        document.documentElement.lang = lang;
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

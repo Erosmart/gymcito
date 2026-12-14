@@ -1,15 +1,25 @@
-import { useState } from 'react';
+import { Suspense, useCallback, useEffect, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
+  Cloud,
+  CloudOff,
+  Loader2,
   CalendarRange,
   Dumbbell,
   PlayCircle,
   TrendingUp,
+  UserRound,
 } from 'lucide-react';
+import { AuthScreen } from './auth/AuthScreen';
+import { useCloudSync, type SyncStatus } from './auth/cloudSync';
+import { useAuth } from './auth/useAuth';
 import { LandingPage } from './landing/LandingPage';
 import { Onboarding } from './landing/Onboarding';
 import { detectLanguage } from './landing/copy';
+import { APP_COPY } from './i18n/appCopy';
+import { PerfilScreen } from './screens/PerfilScreen';
+import { LazyVoiceCoachButton } from './voice';
 import { CuerpoScreen } from './screens/CuerpoScreen';
 import { EjerciciosScreen } from './screens/EjerciciosScreen';
 import { HoyScreen } from './screens/HoyScreen';
@@ -18,12 +28,13 @@ import { RutinaScreen } from './screens/RutinaScreen';
 import { useGymStore } from './store/useGymStore';
 import type { AppLanguage, TabId } from './types/gym';
 
-const NAV_ITEMS: { id: TabId; label: string; Icon: typeof PlayCircle }[] = [
-  { id: 'hoy', label: 'Hoy', Icon: PlayCircle },
-  { id: 'rutina', label: 'Rutina', Icon: CalendarRange },
-  { id: 'ejercicios', label: 'Ejercicios', Icon: Dumbbell },
-  { id: 'progreso', label: 'Progreso', Icon: TrendingUp },
-  { id: 'cuerpo', label: 'Cuerpo', Icon: Activity },
+const NAV_ITEMS: { id: TabId; Icon: typeof PlayCircle }[] = [
+  { id: 'hoy', Icon: PlayCircle },
+  { id: 'rutina', Icon: CalendarRange },
+  { id: 'ejercicios', Icon: Dumbbell },
+  { id: 'progreso', Icon: TrendingUp },
+  { id: 'cuerpo', Icon: Activity },
+  { id: 'perfil', Icon: UserRound },
 ];
 
 export function App() {
@@ -31,40 +42,139 @@ export function App() {
   const [activeTab, setActiveTab] = useState<TabId>('hoy');
   const [preselectedDayId, setPreselectedDayId] = useState<string | null>(null);
 
-  // Primer ingreso: landing -> onboarding -> app. Con el perfil ya creado se entra directo.
-  // TODO(backend): reemplazar `onboardingDone` por la sesión de Amplify Auth (docs/03-BACKEND-AMPLIFY.md).
-  const [showOnboarding, setShowOnboarding] = useState(false);
+  // Flujo: landing -> login (o "probar sin cuenta") -> onboarding si falta el perfil -> app.
+  // Con sesión, el estado se sincroniza con la tabla `user_state` de Amplify (solo del usuario).
+  const auth = useAuth();
+  const [guest, setGuest] = useState(readGuestFlag);
+  const [screen, setScreen] = useState<'landing' | 'auth' | 'onboarding'>('landing');
+  // Desde Perfil se puede volver a ver la landing sin cerrar sesión.
+  const [viewLanding, setViewLanding] = useState(false);
   const language: AppLanguage = detectLanguage(store.state.profile.language);
+  const signedIn = auth.status === 'signedIn';
+  const nav = APP_COPY[language].nav;
+
+  useEffect(() => {
+    document.documentElement.lang = language;
+  }, [language]);
+  const sync = useCloudSync({
+    userId: signedIn ? auth.user?.id ?? null : null,
+    state: store.state,
+    replaceState: store.replaceState,
+  });
+
+  const enterAsGuest = useCallback(() => {
+    writeGuestFlag(true);
+    setGuest(true);
+    setScreen('onboarding');
+  }, []);
+
+  const { resetToSeed } = store;
+  const handleSignOut = useCallback(async () => {
+    await auth.signOut();
+    // Los datos de la cuenta no quedan en este navegador al cerrar sesión.
+    resetToSeed();
+    writeGuestFlag(false);
+    setGuest(false);
+    setScreen('landing');
+  }, [auth, resetToSeed]);
+
+  // Al iniciar sesión deja de ser invitado.
+  useEffect(() => {
+    if (signedIn && guest) {
+      writeGuestFlag(false);
+      setGuest(false);
+    }
+  }, [signedIn, guest]);
 
   const handleStartDayFromRoutine = (dayId: string) => {
     setPreselectedDayId(dayId);
     setActiveTab('hoy');
   };
 
-  if (!store.state.profile.onboardingDone) {
-    if (showOnboarding) {
+  const toggleLanguage = () =>
+    store.updateProfile({ language: language === 'es' ? 'en' : 'es' });
+
+  if (auth.status === 'checking' || (signedIn && !sync.ready)) {
+    return (
+      <div className="app-loading" role="status">
+        <Loader2 size={28} className="auth-spin" />
+        <span>
+          {signedIn
+            ? language === 'es'
+              ? 'Cargando tus datos…'
+              : 'Loading your data…'
+            : language === 'es'
+              ? 'Verificando la sesión…'
+              : 'Checking sign-in…'}
+        </span>
+      </div>
+    );
+  }
+
+  if (viewLanding) {
+    return (
+      <LandingPage
+        language={language}
+        onToggleLanguage={toggleLanguage}
+        onStart={() => setViewLanding(false)}
+      />
+    );
+  }
+
+  // Sin backend (desarrollo local) o en modo invitado se usa solo el navegador.
+  const canUseApp = signedIn || guest || auth.status === 'disabled';
+
+  if (!canUseApp) {
+    if (screen === 'auth') {
       return (
-        <Onboarding
+        <AuthScreen
           language={language}
-          profile={store.state.profile}
-          onBack={() => setShowOnboarding(false)}
-          onDone={(patch) => store.updateProfile({ ...patch, onboardingDone: true })}
+          onBack={() => setScreen('landing')}
+          onSignedIn={auth.refresh}
+          onGuest={enterAsGuest}
         />
       );
     }
     return (
       <LandingPage
         language={language}
-        onToggleLanguage={() =>
-          store.updateProfile({ language: language === 'es' ? 'en' : 'es' })
-        }
-        onStart={() => setShowOnboarding(true)}
+        onToggleLanguage={toggleLanguage}
+        onStart={() => setScreen('auth')}
+      />
+    );
+  }
+
+  if (!store.state.profile.onboardingDone) {
+    if (auth.status === 'disabled' && screen === 'landing') {
+      return (
+        <LandingPage
+          language={language}
+          onToggleLanguage={toggleLanguage}
+          onStart={() => setScreen('onboarding')}
+        />
+      );
+    }
+    return (
+      <Onboarding
+        language={language}
+        profile={store.state.profile}
+        onBack={() => {
+          if (signedIn) void handleSignOut();
+          else {
+            writeGuestFlag(false);
+            setGuest(false);
+            setScreen('landing');
+          }
+        }}
+        onCreateMeasurement={(w) => store.logBodyWeight(w)}
+        onDone={(patch) => store.updateProfile({ ...patch, onboardingDone: true })}
       />
     );
   }
 
   return (
     <div className="app-shell">
+      {signedIn && <SyncPill status={sync.status} language={language} />}
       <main className="app-main">
         {store.storageWarning && (
           <div
@@ -76,27 +186,53 @@ export function App() {
             }}
           >
             <AlertTriangle size={16} />
-            <span>{store.storageWarning}</span>
+            <span>{nav.storageWarning}</span>
           </div>
         )}
 
         {activeTab === 'hoy' && (
           <HoyScreen
             store={store}
+            language={language}
             preselectedDayId={preselectedDayId}
             onClearPreselectedDay={() => setPreselectedDayId(null)}
           />
         )}
         {activeTab === 'rutina' && (
-          <RutinaScreen store={store} onStartDay={handleStartDayFromRoutine} />
+          <RutinaScreen store={store} language={language} onStartDay={handleStartDayFromRoutine} />
         )}
-        {activeTab === 'ejercicios' && <EjerciciosScreen store={store} />}
-        {activeTab === 'progreso' && <ProgresoScreen store={store} />}
-        {activeTab === 'cuerpo' && <CuerpoScreen store={store} />}
+        {activeTab === 'ejercicios' && <EjerciciosScreen store={store} language={language} />}
+        {activeTab === 'progreso' && <ProgresoScreen store={store} language={language} />}
+        {activeTab === 'cuerpo' && <CuerpoScreen store={store} language={language} />}
+        {activeTab === 'perfil' && (
+          <PerfilScreen
+            store={store}
+            language={language}
+            accountEmail={signedIn ? auth.user?.email ?? null : null}
+            onSignOut={signedIn ? () => void handleSignOut() : undefined}
+            onShowLanding={() => setViewLanding(true)}
+          />
+        )}
       </main>
 
-      <nav className="bottom-nav" aria-label="Navegación principal">
-        {NAV_ITEMS.map(({ id, label, Icon }) => {
+      {activeTab === 'hoy' && auth.status !== 'disabled' && (
+        <Suspense fallback={null}>
+          <LazyVoiceCoachButton
+            store={store}
+            language={language}
+            onRequestSignIn={() => {
+              // Un invitado pasa al login; lo cargado sin cuenta se sube al crearla.
+              writeGuestFlag(false);
+              setGuest(false);
+              setScreen('auth');
+            }}
+          />
+        </Suspense>
+      )}
+
+      <nav className="bottom-nav" aria-label={nav.aria}>
+        {NAV_ITEMS.map(({ id, Icon }) => {
+          const label = nav.tabs[id];
           const isActive = activeTab === id;
           return (
             <button
@@ -108,12 +244,52 @@ export function App() {
               <Icon size={21} strokeWidth={isActive ? 2.4 : 1.9} />
               <span>{label}</span>
               {id === 'hoy' && store.activeSession && (
-                <span className="nav-live-dot" aria-label="Sesión en curso" />
+                <span className="nav-live-dot" aria-label={nav.liveSession} />
               )}
             </button>
           );
         })}
       </nav>
+    </div>
+  );
+}
+
+const GUEST_KEY = 'gymcito_guest_v1';
+
+function readGuestFlag(): boolean {
+  try {
+    return localStorage.getItem(GUEST_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeGuestFlag(value: boolean) {
+  try {
+    if (value) localStorage.setItem(GUEST_KEY, '1');
+    else localStorage.removeItem(GUEST_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+/** Estado de la sincronización con la nube, discreto arriba a la derecha. */
+function SyncPill({ status, language }: { status: SyncStatus; language: AppLanguage }) {
+  const es = language === 'es';
+  if (status === 'idle' || status === 'loading') return null;
+  const label =
+    status === 'saving'
+      ? es ? 'Guardando…' : 'Saving…'
+      : status === 'saved'
+        ? es ? 'Guardado en tu cuenta' : 'Saved to your account'
+        : status === 'offline'
+          ? es ? 'Sin conexión: se sube después' : 'Offline: will sync later'
+          : es ? 'No se pudo guardar; reintento' : "Couldn't save; will retry";
+  const Icon = status === 'offline' || status === 'error' ? CloudOff : Cloud;
+  return (
+    <div className="sync-pill" role="status" aria-live="polite">
+      <Icon size={13} />
+      <span>{label}</span>
     </div>
   );
 }

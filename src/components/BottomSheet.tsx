@@ -6,9 +6,17 @@ interface BottomSheetProps {
   title: string;
   onClose: () => void;
   children: React.ReactNode;
+  /** Texto accesible del botón de cerrar (traducido por la pantalla). */
+  closeLabel?: string;
 }
 
-export function BottomSheet({ open, title, onClose, children }: BottomSheetProps) {
+export function BottomSheet({
+  open,
+  title,
+  onClose,
+  children,
+  closeLabel = 'Cerrar',
+}: BottomSheetProps) {
   useEffect(() => {
     if (!open) return;
     const prevOverflow = document.body.style.overflow;
@@ -41,7 +49,7 @@ export function BottomSheet({ open, title, onClose, children }: BottomSheetProps
             type="button"
             className="btn btn-sm btn-glass"
             onClick={onClose}
-            aria-label="Cerrar"
+            aria-label={closeLabel}
           >
             <X size={18} />
           </button>

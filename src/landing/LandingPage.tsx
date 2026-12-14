@@ -1,13 +1,17 @@
 import {
   Bluetooth,
+  Check,
   Dumbbell,
   Gauge,
+  Github,
   HeartPulse,
   Mic,
   Scale,
+  TrendingUp,
   Utensils,
   type LucideIcon,
 } from 'lucide-react';
+import { MiniChart } from '../components/MiniChart';
 import type { AppLanguage } from '../types/gym';
 import { COPY } from './copy';
 import './landing.css';
@@ -21,6 +25,8 @@ const ICONS: Record<string, LucideIcon> = {
   bluetooth: Bluetooth,
 };
 
+const REPO_URL = 'https://github.com/Erosmart/gymcito';
+
 interface LandingPageProps {
   language: AppLanguage;
   onToggleLanguage: () => void;
@@ -28,15 +34,15 @@ interface LandingPageProps {
 }
 
 /**
- * Landing pública: hero + "Qué medimos" + "Cómo funciona" + cierre.
- * Secciones que faltan (capturas reales, demo en video, FAQ, pie con enlaces):
- * ver docs/02-FRONTEND-PENDIENTE.md.
+ * Landing pública: hero, "Qué medimos", "Cómo funciona", "Mirá tu progreso", dispositivos
+ * (próximamente), preguntas frecuentes, cierre y pie.
+ * Falta la captura real de la app en el hero: ver docs/02-FRONTEND-PENDIENTE.md.
  */
 export function LandingPage({ language, onToggleLanguage, onStart }: LandingPageProps) {
   const t = COPY[language];
 
   return (
-    <div className="landing">
+    <div className="landing" lang={language}>
       <header className="landing-nav">
         <div className="landing-brand">
           <img src="/icon.svg" alt="" width={28} height={28} />
@@ -57,87 +63,168 @@ export function LandingPage({ language, onToggleLanguage, onStart }: LandingPage
         </div>
       </header>
 
-      <section className="landing-hero">
-        <div className="landing-eyebrow">{t.hero.eyebrow}</div>
-        <h1>{t.hero.title}</h1>
-        <p className="landing-lead">{t.hero.subtitle}</p>
-        <div className="landing-hero-actions">
-          <button type="button" className="btn btn-lg btn-primary" onClick={onStart}>
-            {t.hero.primary}
-          </button>
-          <a className="btn btn-lg btn-glass" href="#mide">
-            {t.hero.secondary}
-          </a>
-        </div>
-        <dl className="landing-stats">
-          {t.hero.stats.map((s) => (
-            <div key={s.label} className="glass-soft landing-stat">
-              <dt>{s.value}</dt>
-              <dd>{s.label}</dd>
-            </div>
-          ))}
-        </dl>
-      </section>
-
-      <section className="landing-section" id="mide">
-        <div className="section-label">{t.measures.label}</div>
-        <h2>{t.measures.title}</h2>
-        <div className="landing-grid">
-          {t.measures.items.map((item) => {
-            const Icon = ICONS[item.icon] ?? Dumbbell;
-            const soon = 'soon' in item && item.soon;
-            return (
-              <article key={item.title} className="glass-card landing-card">
-                <div className="landing-card-head">
-                  <span className="landing-icon" aria-hidden="true">
-                    <Icon size={20} />
-                  </span>
-                  {soon && <span className="chip tone-warning">{t.measures.soon}</span>}
-                </div>
-                <h3>{item.title}</h3>
-                <p>{item.text}</p>
-              </article>
-            );
-          })}
-        </div>
-      </section>
-
-      <section className="landing-section">
-        <div className="section-label">{t.how.label}</div>
-        <h2>{t.how.title}</h2>
-        <ol className="landing-steps">
-          {t.how.steps.map((step, idx) => (
-            <li key={step.title} className="glass-soft landing-step">
-              <span className="landing-step-num" aria-hidden="true">
-                {idx + 1}
-              </span>
-              <div>
-                <h3>{step.title}</h3>
-                <p>{step.text}</p>
-              </div>
-            </li>
-          ))}
-        </ol>
-        <article className="glass-card landing-voice">
-          <span className="landing-icon" aria-hidden="true">
-            <Mic size={20} />
-          </span>
-          <div>
-            <div className="landing-card-head">
-              <h3>{t.how.voiceTitle}</h3>
-              <span className="chip tone-warning">{t.measures.soon}</span>
-            </div>
-            <p>{t.how.voiceText}</p>
+      <main className="landing-main">
+        <section className="landing-hero">
+          <div className="landing-eyebrow">{t.hero.eyebrow}</div>
+          <h1>{t.hero.title}</h1>
+          <p className="landing-lead">{t.hero.subtitle}</p>
+          <div className="landing-hero-actions">
+            <button type="button" className="btn btn-lg btn-primary" onClick={onStart}>
+              {t.hero.primary}
+            </button>
+            <a className="btn btn-lg btn-glass" href="#mide">
+              {t.hero.secondary}
+            </a>
           </div>
-        </article>
-      </section>
+          <dl className="landing-stats">
+            {t.hero.stats.map((s) => (
+              <div key={s.label} className="glass-soft landing-stat">
+                <dt>{s.value}</dt>
+                <dd>{s.label}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
 
-      <section className="landing-section landing-cta glass-card">
-        <h2>{t.cta.title}</h2>
-        <button type="button" className="btn btn-lg btn-primary" onClick={onStart}>
-          {t.cta.button}
-        </button>
-      </section>
+        <section className="landing-section" id="mide" aria-labelledby="mide-title">
+          <div className="section-label">{t.measures.label}</div>
+          <h2 id="mide-title">{t.measures.title}</h2>
+          <div className="landing-grid">
+            {t.measures.items.map((item) => {
+              const Icon = ICONS[item.icon] ?? Dumbbell;
+              return (
+                <article key={item.title} className="glass-card landing-card">
+                  <div className="landing-card-head">
+                    <span className="landing-icon" aria-hidden="true">
+                      <Icon size={20} />
+                    </span>
+                  </div>
+                  <h3>{item.title}</h3>
+                  <p>{item.text}</p>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+
+        <section className="landing-section" aria-labelledby="how-title">
+          <div className="section-label">{t.how.label}</div>
+          <h2 id="how-title">{t.how.title}</h2>
+          <ol className="landing-steps">
+            {t.how.steps.map((step, idx) => (
+              <li key={step.title} className="glass-soft landing-step">
+                <span className="landing-step-num" aria-hidden="true">
+                  {idx + 1}
+                </span>
+                <div>
+                  <h3>{step.title}</h3>
+                  <p>{step.text}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+          <article className="glass-card landing-voice">
+            <span className="landing-icon" aria-hidden="true">
+              <Mic size={20} />
+            </span>
+            <div>
+              <div className="landing-card-head">
+                <h3>{t.how.voiceTitle}</h3>
+                <span className="chip tone-warning">{t.measures.soon}</span>
+              </div>
+              <p>{t.how.voiceText}</p>
+            </div>
+          </article>
+        </section>
+
+        <section className="landing-section" id="progreso" aria-labelledby="progress-title">
+          <div className="section-label">{t.progress.label}</div>
+          <h2 id="progress-title">{t.progress.title}</h2>
+          <p className="landing-lead">{t.progress.text}</p>
+          <div className="landing-progress">
+            <figure className="glass-card landing-chart">
+              <figcaption className="landing-card-head">
+                <span className="row-center font-bold text-sm">
+                  <TrendingUp size={16} color="var(--accent-primary)" aria-hidden="true" />
+                  {t.progress.chartTitle}
+                </span>
+                <span className="badge badge-muted">{t.progress.sample}</span>
+              </figcaption>
+              <MiniChart
+                points={[...t.progress.points]}
+                unit="kg"
+                accentColor="#818cf8"
+                ariaLabel={`${t.progress.chartTitle} (${t.progress.sample}): ${t.progress.points
+                  .map((pt) => `${pt.label} ${pt.value} kg`)
+                  .join(', ')}`}
+              />
+            </figure>
+            <ul className="landing-checks">
+              {t.progress.highlights.map((text) => (
+                <li key={text} className="glass-soft">
+                  <Check size={18} color="var(--success)" aria-hidden="true" />
+                  <span>{text}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+
+        <section className="landing-section" aria-labelledby="devices-title">
+          <div className="section-label">{t.devices.label}</div>
+          <h2 id="devices-title">{t.devices.title}</h2>
+          <p className="landing-lead">{t.devices.text}</p>
+          <div className="landing-grid">
+            {t.devices.items.map((item) => {
+              const Icon = ICONS[item.icon] ?? Dumbbell;
+              return (
+                <article key={item.title} className="glass-card landing-card">
+                  <div className="landing-card-head">
+                    <span className="landing-icon" aria-hidden="true">
+                      <Icon size={20} />
+                    </span>
+                    <span className="chip tone-warning">{t.measures.soon}</span>
+                  </div>
+                  <h3>{item.title}</h3>
+                  <p>{item.text}</p>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+
+        <section className="landing-section" id="faq" aria-labelledby="faq-title">
+          <div className="section-label">{t.faq.label}</div>
+          <h2 id="faq-title">{t.faq.title}</h2>
+          <div className="landing-faq">
+            {t.faq.items.map((item) => (
+              <details key={item.q} className="glass-soft landing-faq-item">
+                <summary>{item.q}</summary>
+                <p>{item.a}</p>
+              </details>
+            ))}
+          </div>
+        </section>
+
+        <section className="landing-section landing-cta glass-card">
+          <h2>{t.cta.title}</h2>
+          <button type="button" className="btn btn-lg btn-primary" onClick={onStart}>
+            {t.cta.button}
+          </button>
+        </section>
+      </main>
+
+      <footer className="landing-footer">
+        <div className="landing-footer-links">
+          <a className="btn btn-sm btn-glass" href={REPO_URL} target="_blank" rel="noreferrer">
+            <Github size={16} aria-hidden="true" /> {t.footer.repo}
+          </a>
+          <span className="landing-footer-soon">
+            {t.footer.article} <span className="chip tone-warning">{t.measures.soon}</span>
+          </span>
+        </div>
+        <p>{t.footer.credit}</p>
+      </footer>
     </div>
   );
 }

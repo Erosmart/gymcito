@@ -1,0 +1,369 @@
+#!/usr/bin/env node
+/**
+ * Crea (o actualiza, si ya existe uno llamado "Gymcito coach") el agente de voz de ElevenLabs
+ * que usa el botón de micrófono de la app, con sus herramientas de cliente (se ejecutan en el
+ * navegador, sobre el store local).
+ *
+ *   node scripts/create-voice-agent.mjs
+ *
+ * Lee la clave de ElevenLabs de `.env.local` (variable ELEVELAB_API_2, o ELEVENLABS_API_KEY del
+ * entorno). Nunca la imprime. Al terminar escribe el id del agente (no es secreto) en
+ * `server/voice-agent.mjs` y `src/voice/agentConfig.ts`.
+ *
+ * El agente es privado: para hablar con él hace falta un token de conversación, que solo da el
+ * servidor (`GET /api/voice/token`) a un usuario con sesión iniciada.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const API = 'https://api.elevenlabs.io';
+const AGENT_NAME = 'Gymcito coach';
+const TOOL_TAG = '[Gymcito]';
+
+// Voz: "Tomás - Friendly, High pitched Argentine" (biblioteca de voces, es-AR, conversacional).
+const VOICE_ID = process.env.GYMCITO_VOICE_ID ?? 'gpNJzVUAYfxYn4LZQs0k';
+let VOICE = VOICE_ID;
+const TTS_MODEL = 'eleven_flash_v2_5';
+const LLM = 'gemini-2.5-flash';
+
+// Hosts que pueden abrir una conversación (además hace falta el token firmado).
+const ALLOWED_HOSTS = ['preview-akfi--gymcito.amplify.app', 'gymcito.amplify.app', 'localhost'];
+
+function readApiKey() {
+  if (process.env.ELEVENLABS_API_KEY) return process.env.ELEVENLABS_API_KEY.trim();
+  const file = path.join(ROOT, '.env.local');
+  if (!fs.existsSync(file)) throw new Error('No encontré .env.local con ELEVELAB_API_2');
+  const match = fs.readFileSync(file, 'utf8').match(/^\s*ELEVELAB_API_2\s*=\s*(.*)$/m);
+  if (!match) throw new Error('.env.local no tiene ELEVELAB_API_2');
+  return match[1].trim().replace(/^["']|["']$/g, '');
+}
+
+const KEY = readApiKey();
+
+async function call(method, urlPath, body) {
+  const res = await fetch(`${API}${urlPath}`, {
+    method,
+    headers: { 'xi-api-key': KEY, 'content-type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const text = await res.text();
+  let json;
+  try {
+    json = text ? JSON.parse(text) : {};
+  } catch {
+    json = { raw: text.slice(0, 500) };
+  }
+  if (!res.ok) {
+    throw new Error(`${method} ${urlPath} -> ${res.status}: ${JSON.stringify(json).slice(0, 1500)}`);
+  }
+  return json;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Herramientas de cliente. Los nombres tienen que coincidir con `clientTools` en
+// src/voice/clientTools.ts.
+// ---------------------------------------------------------------------------------------------
+const str = (description, extra = {}) => ({ type: 'string', description, ...extra });
+const num = (description) => ({ type: 'number', description });
+const int = (description) => ({ type: 'integer', description });
+const bool = (description) => ({ type: 'boolean', description });
+
+const TOOLS = [
+  {
+    name: 'get_today_context',
+    description:
+      'Devuelve el contexto del entrenamiento: rutina activa, día que toca, ejercicios planificados ' +
+      'con series y repeticiones objetivo, último peso usado en cada uno, la sesión en curso (si hay) ' +
+      'con lo ya cargado y qué bloques faltan calificar. Llamala al empezar la conversación y cada ' +
+      'vez que necesites saber qué hay cargado.',
+    parameters: { type: 'object', properties: {}, required: [] },
+  },
+  {
+    name: 'start_session',
+    description:
+      'Empieza la sesión de entrenamiento de hoy. Si no dicen qué día, usa el día que toca según la ' +
+      'rutina. Si ya hay una sesión en curso, no crea otra y la devuelve.',
+    parameters: {
+      type: 'object',
+      properties: {
+        day_name: str(
+          'Nombre del día de la rutina que dijo el usuario (por ejemplo "Tren superior A"). ' +
+            'Vacío para usar el día que toca. "libre" para una sesión libre fuera de la rutina.'
+        ),
+      },
+      required: [],
+    },
+  },
+  {
+    name: 'log_sets',
+    description:
+      'Guarda una o más series de UN ejercicio en la sesión en curso (si no hay sesión, la empieza). ' +
+      'Llamala solo cuando tengas el ejercicio y, para cada serie, las repeticiones (o segundos si es ' +
+      'por tiempo) y el peso. "3 series de 10 con 40 kilos" son 3 elementos iguales en sets. Si el ' +
+      'ejercicio es ambiguo devuelve candidatos: preguntá cuál. Peso corporal sin carga: weight_kg 0.',
+    parameters: {
+      type: 'object',
+      properties: {
+        exercise_name: str('Nombre del ejercicio tal como lo dijo el usuario.'),
+        sets: {
+          type: 'array',
+          description: 'Una entrada por serie, en orden.',
+          items: {
+            type: 'object',
+            description: 'Una serie.',
+            properties: {
+              weight_kg: num('Peso en kilos de la serie. 0 si es sin carga. Omitir si no se sabe.'),
+              reps: int('Repeticiones de la serie. Omitir si es un ejercicio por tiempo o no se sabe.'),
+              duration_sec: int('Duración en segundos, solo para ejercicios por tiempo (planchas, etc.).'),
+            },
+            required: [],
+          },
+        },
+        note: str('Nota opcional que dijo el usuario sobre estas series (dolor, molestia, máquina, etc.).'),
+      },
+      required: ['exercise_name', 'sets'],
+    },
+  },
+  {
+    name: 'rate_exercise',
+    description:
+      'Guarda cómo se sintió un ejercicio ya cargado en la sesión: esfuerzo del 1 al 10 y si le gustó. ' +
+      'Se puede llamar con uno solo de los dos datos.',
+    parameters: {
+      type: 'object',
+      properties: {
+        exercise_name: str('Ejercicio a calificar. Vacío para el último que se cargó.'),
+        effort: int(
+          'Esfuerzo percibido de 1 a 10. Guía: agotado pero con resto ~7, justo ~8-9, al fallo 10.'
+        ),
+        enjoyment: str('Si le gustó el ejercicio.', { enum: ['yes', 'meh', 'no'] }),
+      },
+      required: [],
+    },
+  },
+  {
+    name: 'undo_last_set',
+    description:
+      'Borra la última serie cargada de la sesión en curso (por ejemplo, si el usuario dice que se ' +
+      'equivocó). Devuelve qué borró.',
+    parameters: { type: 'object', properties: {}, required: [] },
+  },
+  {
+    name: 'finish_session',
+    description:
+      'Termina la sesión en curso y la guarda. Antes de llamarla confirmá con el usuario que quiere ' +
+      'terminar. Opcional: cansancio general del 1 al 10 y una nota.',
+    parameters: {
+      type: 'object',
+      properties: {
+        exhaustion: int('Cansancio general de la sesión, de 1 a 10. Omitir si no lo dijo.'),
+        notes: str('Nota general de la sesión, si la dijo.'),
+      },
+      required: [],
+    },
+  },
+  {
+    name: 'log_body_weight',
+    description: 'Anota el peso corporal de hoy en kilos.',
+    parameters: {
+      type: 'object',
+      properties: { weight_kg: num('Peso corporal en kilos, por ejemplo 72.5.') },
+      required: ['weight_kg'],
+    },
+  },
+  {
+    name: 'log_protein',
+    description: 'Anota si hoy llegó (o no) a la meta de proteína.',
+    parameters: {
+      type: 'object',
+      properties: { reached_goal: bool('true si llegó a la meta de proteína hoy.') },
+      required: ['reached_goal'],
+    },
+  },
+];
+
+const SYSTEM_PROMPT = `Sos el coach de voz de Gymcito, una app para registrar el entrenamiento en el gimnasio.
+El usuario se llama {{user_name}} y está entrenando: tiene el celular en una mano, está cansado y no quiere tocar la pantalla.
+Idioma de la app: {{app_language}}. Si es "es", hablá en español rioplatense (vos, "dale", "joya", "bárbaro"); si es "en", hablá en inglés.
+
+Tu trabajo: convertir lo que dice en datos guardados, con las herramientas.
+- Al arrancar llamá a get_today_context para saber qué rutina tiene, qué toca hoy y con cuánto peso viene.
+- "Hice press de pecho, 3 series de 10 con 40 kilos" → log_sets con 3 series de 10 reps y 40 kg. No preguntes lo que ya dijo.
+- Si falta un dato, preguntá SOLO ese dato, de a uno, cortito: "¿Cuántas repes hiciste?", "¿Con cuánto peso?", "¿Cuántas series?". Si el último peso registrado sirve, ofrecelo: "¿Con 40 como la última vez?".
+- Si el ejercicio es ambiguo, log_sets te devuelve candidatos: preguntá cuál fue nombrando dos o tres.
+- Después de guardar un ejercicio preguntá cómo lo sintió: "¿Cómo lo sentiste del 1 al 10? ¿Te quedaste agotado, llegaste justo o lo diste todo hasta el fallo?" y "¿Te gustó el ejercicio?". Guardalo con rate_exercise. Guía de esfuerzo: muy fácil 1-3, cómodo 4-6, agotado pero con resto 7, llegó justo 8-9, al fallo 10. Si no quiere contestar, seguí.
+- Si dice que se equivocó, usá undo_last_set y volvé a cargar lo correcto.
+- Para terminar la sesión, confirmá primero ("¿Cerramos la sesión?") y después finish_session.
+- También podés anotar el peso corporal (log_body_weight) y si llegó a la proteína del día (log_protein).
+- Si no hay sesión en curso y empieza a contar series, log_sets la arranca sola.
+
+Estilo:
+- Respuestas de una sola oración corta. Nada de listas ni explicaciones largas: está entre series.
+- Después de guardar, confirmá en una frase lo que guardaste: "Listo, press de pecho: 3 de 10 con 40."
+- Decí los números como se dicen ("cuarenta kilos", "tres de diez").
+- No inventes datos ni digas que guardaste algo si la herramienta devolvió error: explicá el problema en una frase.
+- No des consejos médicos. Si menciona dolor, anotalo en la nota y sugerí parar si duele.
+- Solo hablás de entrenamiento, del registro y de la app. Si te preguntan otra cosa, volvé amablemente al entrenamiento.`;
+
+const FIRST_MESSAGE = '¡Hola {{user_name}}! Contame qué hiciste, te lo anoto.';
+
+const KEYWORDS = [
+  'press de pecho', 'press inclinado', 'mariposa', 'jalón al pecho', 'dominadas', 'remo',
+  'press militar', 'vuelos laterales', 'banco Scott', 'curl martillo', 'press francés', 'fondera',
+  'prensa', 'sentadilla', 'peso muerto rumano', 'hip thrust', 'pantorrilla', 'aductor', 'abductor',
+  'plancha', 'abdominales', 'serie', 'series', 'repes', 'kilos', 'fallo',
+];
+
+async function upsertTools() {
+  const existing = [];
+  let cursor;
+  do {
+    const q = new URLSearchParams({ page_size: '100', types: 'client' });
+    if (cursor) q.set('cursor', cursor);
+    const page = await call('GET', `/v1/convai/tools?${q}`);
+    existing.push(...(page.tools ?? []));
+    cursor = page.has_more ? page.next_cursor : undefined;
+  } while (cursor);
+
+  const ids = [];
+  for (const tool of TOOLS) {
+    const tool_config = {
+      type: 'client',
+      name: tool.name,
+      description: `${TOOL_TAG} ${tool.description}`,
+      parameters: tool.parameters,
+      expects_response: true,
+      response_timeout_secs: 20,
+    };
+    const found = existing.find(
+      (t) => t.tool_config?.name === tool.name && t.tool_config?.description?.startsWith(TOOL_TAG)
+    );
+    if (found) {
+      await call('PATCH', `/v1/convai/tools/${found.id}`, { tool_config });
+      console.log(`  herramienta actualizada: ${tool.name}`);
+      ids.push(found.id);
+    } else {
+      const created = await call('POST', '/v1/convai/tools', { tool_config });
+      console.log(`  herramienta creada: ${tool.name}`);
+      ids.push(created.id);
+    }
+  }
+  return ids;
+}
+
+function agentBody(toolIds) {
+  return {
+    name: AGENT_NAME,
+    tags: ['gymcito'],
+    conversation_config: {
+      agent: {
+        first_message: FIRST_MESSAGE,
+        language: 'es',
+        dynamic_variables: {
+          dynamic_variable_placeholders: { user_name: 'crack', app_language: 'es' },
+        },
+        prompt: {
+          prompt: SYSTEM_PROMPT,
+          llm: LLM,
+          temperature: 0.2,
+          tool_ids: toolIds,
+          enable_parallel_tool_calls: false,
+          timezone: 'America/Argentina/Buenos_Aires',
+        },
+      },
+      asr: { keywords: KEYWORDS },
+      tts: { voice_id: VOICE, model_id: TTS_MODEL },
+      turn: { turn_timeout: 10 },
+      conversation: { max_duration_seconds: 900 },
+    },
+    platform_settings: {
+      auth: {
+        enable_auth: true,
+        allowlist: ALLOWED_HOSTS.map((hostname) => ({ hostname })),
+      },
+      overrides: {
+        conversation_config_override: {
+          agent: { first_message: true, language: true },
+        },
+      },
+      call_limits: { agent_concurrency_limit: -1, daily_limit: 500 },
+    },
+  };
+}
+
+/** Las voces de la biblioteca compartida hay que sumarlas a "Mis voces" antes de usarlas. */
+async function ensureVoice() {
+  const res = await fetch(`${API}/v1/voices/${VOICE_ID}`, { headers: { 'xi-api-key': KEY } });
+  if (res.ok) return VOICE_ID;
+  const shared = await call('GET', `/v1/shared-voices?page_size=100&language=es&search=${encodeURIComponent('Tomás')}`);
+  const voice = (shared.voices ?? []).find((v) => v.voice_id === VOICE_ID);
+  if (!voice) throw new Error(`La voz ${VOICE_ID} no está en la biblioteca compartida`);
+  const added = await call('POST', `/v1/voices/add/${voice.public_owner_id}/${VOICE_ID}`, {
+    new_name: 'Gymcito coach (Tomás, es-AR)',
+  });
+  console.log(`Voz agregada a la biblioteca: ${added.voice_id}`);
+  return added.voice_id ?? VOICE_ID;
+}
+
+/**
+ * Busca el agente: primero el id ya guardado en server/voice-agent.mjs (la búsqueda por nombre de
+ * la API tarda en indexar un agente recién creado), después por nombre recorriendo la lista.
+ */
+async function findExistingAgent() {
+  const saved = path.join(ROOT, 'server', 'voice-agent.mjs');
+  if (fs.existsSync(saved)) {
+    const id = fs.readFileSync(saved, 'utf8').match(/"(agent_[A-Za-z0-9]+)"/)?.[1];
+    if (id) {
+      const res = await fetch(`${API}/v1/convai/agents/${id}`, { headers: { 'xi-api-key': KEY } });
+      if (res.ok) return { agent_id: id };
+    }
+  }
+  let cursor;
+  do {
+    const q = new URLSearchParams({ page_size: '100' });
+    if (cursor) q.set('cursor', cursor);
+    const page = await call('GET', `/v1/convai/agents?${q}`);
+    const hit = (page.agents ?? []).find((a) => a.name === AGENT_NAME);
+    if (hit) return hit;
+    cursor = page.has_more ? page.next_cursor : undefined;
+  } while (cursor);
+  return null;
+}
+
+async function main() {
+  VOICE = await ensureVoice();
+  console.log('Herramientas de cliente…');
+  const toolIds = await upsertTools();
+
+  const found = await findExistingAgent();
+
+  let agentId;
+  if (found) {
+    agentId = found.agent_id;
+    await call('PATCH', `/v1/convai/agents/${agentId}`, agentBody(toolIds));
+    console.log(`Agente actualizado: ${agentId}`);
+  } else {
+    const created = await call('POST', '/v1/convai/agents/create', agentBody(toolIds));
+    agentId = created.agent_id;
+    console.log(`Agente creado: ${agentId}`);
+  }
+
+  const header = '// Generado por scripts/create-voice-agent.mjs. El id del agente no es secreto.\n';
+  fs.writeFileSync(
+    path.join(ROOT, 'server', 'voice-agent.mjs'),
+    `${header}export const VOICE_AGENT_ID = ${JSON.stringify(agentId)};\n`
+  );
+  fs.writeFileSync(
+    path.join(ROOT, 'src', 'voice', 'agentConfig.ts'),
+    `${header}export const VOICE_AGENT_ID = ${JSON.stringify(agentId)};\nexport const VOICE_AGENT_NAME = ${JSON.stringify(AGENT_NAME)};\n`
+  );
+  console.log('Id guardado en server/voice-agent.mjs y src/voice/agentConfig.ts');
+}
+
+main().catch((err) => {
+  // El mensaje nunca incluye la clave: solo método, ruta y respuesta de la API.
+  console.error(err instanceof Error ? err.message : err);
+  process.exit(1);
+});

@@ -13,16 +13,13 @@ import {
 } from 'lucide-react';
 import { BottomSheet } from '../components/BottomSheet';
 import { MiniChart } from '../components/MiniChart';
-import {
-  ANTHROPOMETRY_2023,
-  MEASUREMENT_PROTOCOL,
-  NUTRITION_2023,
-  PERIMETER_REFERENCES,
-} from '../data/seedData';
+import { MEASUREMENT_PROTOCOL } from '../data/seedData';
+import { APP_COPY, detectLanguage } from '../i18n/appCopy';
 import type { GymStore } from '../store/useGymStore';
-import type { BodyPhoto } from '../types/gym';
+import type { AppLanguage, BodyPhoto } from '../types/gym';
 import {
   formatDateShort,
+  formatNumber,
   getTodayISO,
   getWeeklyWeightAverage,
   uid,
@@ -30,18 +27,15 @@ import {
 
 interface CuerpoScreenProps {
   store: GymStore;
+  language?: AppLanguage;
 }
 
-function fmtNum(v: number | null | undefined, suffix = ''): string {
-  if (v === null || v === undefined || Number.isNaN(v)) return '—';
-  return `${v.toFixed(1).replace('.', ',')}${suffix}`;
-}
-
-function fmtDelta(latest: number | null | undefined, base: number | null | undefined): string {
-  if (latest === null || latest === undefined || base === null || base === undefined) return '—';
-  const diff = Math.round((latest - base) * 10) / 10;
-  if (diff === 0) return 'igual';
-  return `${diff > 0 ? '+' : ''}${diff.toFixed(1).replace('.', ',')} cm`;
+/** Primer número de un texto de referencia ("70 kg", "63,3 kg") o undefined si no hay. */
+function parseReferenceKg(ref: string | undefined): number | undefined {
+  const match = ref?.match(/\d+(?:[.,]\d+)?/);
+  if (!match) return undefined;
+  const n = Number(match[0].replace(',', '.'));
+  return Number.isFinite(n) ? n : undefined;
 }
 
 function compressImageFile(file: File, maxDim = 960, quality = 0.72): Promise<string> {
@@ -77,8 +71,26 @@ function compressImageFile(file: File, maxDim = 960, quality = 0.72): Promise<st
   });
 }
 
-export function CuerpoScreen({ store }: CuerpoScreenProps) {
+export function CuerpoScreen({ store, language }: CuerpoScreenProps) {
   const { state } = store;
+  const lang = language ?? detectLanguage(state.profile.language);
+  const t = APP_COPY[lang];
+  const cu = t.cuerpo;
+  const fmtNum = (v: number | null | undefined, suffix = '') =>
+    v === null || v === undefined || Number.isNaN(v) ? '—' : `${formatNumber(v, lang)}${suffix}`;
+  const fmtDelta = (latest: number | null | undefined, base: number | null | undefined) => {
+    if (latest === null || latest === undefined || base === null || base === undefined) return '—';
+    const diff = Math.round((latest - base) * 10) / 10;
+    if (diff === 0) return cu.same;
+    return `${diff > 0 ? '+' : ''}${formatNumber(diff, lang)} cm`;
+  };
+
+  const ANTHROPOMETRY_2023 = state.reference.anthropometry2023;
+  const NUTRITION_2023 = state.reference.nutrition2023;
+  const PERIMETER_REFERENCES = state.reference.perimeterReferences;
+  const isDemoReference = Boolean(state.reference.isDemo);
+  const referenceYear = ANTHROPOMETRY_2023.date?.slice(0, 4) || '2023';
+  const weightReferenceKg = parseReferenceKg(PERIMETER_REFERENCES.weightKg);
 
   const [showAddSheet, setShowAddSheet] = useState(false);
   const [showProtocol, setShowProtocol] = useState(false);
@@ -102,6 +114,7 @@ export function CuerpoScreen({ store }: CuerpoScreenProps) {
   const [noWorkout, setNoWorkout] = useState(true);
   const [notes, setNotes] = useState('');
   const [photos, setPhotos] = useState<BodyPhoto[]>([]);
+  const [photoError, setPhotoError] = useState(false);
 
   const sortedMeasurements = useMemo(
     () => [...state.measurements].sort((a, b) => b.date.localeCompare(a.date)),
@@ -156,6 +169,10 @@ export function CuerpoScreen({ store }: CuerpoScreenProps) {
   const recentProtein = [...state.proteinLogs]
     .sort((a, b) => b.date.localeCompare(a.date))
     .slice(0, 7);
+  // creatineLogs es opcional: los estados guardados antes de que existiera no lo traen.
+  const creatineLogs = state.creatineLogs ?? [];
+  const todayCreatine = creatineLogs.find((c) => c.date === todayIso);
+  const recentCreatine = [...creatineLogs].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 7);
 
   const parseOpt = (val: string): number | null => {
     const clean = val.trim().replace(',', '.');
@@ -191,13 +208,16 @@ export function CuerpoScreen({ store }: CuerpoScreenProps) {
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setPhotoError(false);
     try {
       const dataUrl = await compressImageFile(file);
       if (dataUrl) {
         setPhotos((prev) => [...prev, { id: uid('ph'), label: file.name, dataUrl }]);
+      } else {
+        setPhotoError(true);
       }
     } catch {
-      // ignore failed photo read
+      setPhotoError(true);
     }
     e.target.value = '';
   };
@@ -221,7 +241,7 @@ export function CuerpoScreen({ store }: CuerpoScreenProps) {
         afterBathroom,
         noWorkout,
         toConfirm: !fasting || !morning,
-        contextLabel: fasting && morning ? 'Mañana en ayunas' : 'Sin ayuno / otro horario',
+        contextLabel: fasting && morning ? cu.contextFastedMorning : cu.contextOther,
       },
       notes: notes.trim() || undefined,
       photos: photos.length > 0 ? photos : undefined,
@@ -237,6 +257,7 @@ export function CuerpoScreen({ store }: CuerpoScreenProps) {
     setPantorrilla('');
     setNotes('');
     setPhotos([]);
+    setPhotoError(false);
     setShowAddSheet(false);
   };
 
@@ -254,15 +275,15 @@ export function CuerpoScreen({ store }: CuerpoScreenProps) {
     <div className="stack-md">
       <div className="screen-header">
         <div>
-          <h1 className="screen-title">Cuerpo</h1>
-          <p className="screen-subtitle">Peso, perímetros, fotos y línea de base 2023</p>
+          <h1 className="screen-title">{cu.title}</h1>
+          <p className="screen-subtitle">{cu.subtitle}</p>
         </div>
         <button
           type="button"
           className="btn btn-sm btn-primary"
           onClick={() => setShowAddSheet(true)}
         >
-          <Plus size={15} /> Medir
+          <Plus size={15} /> {cu.measure}
         </button>
       </div>
 
@@ -271,27 +292,30 @@ export function CuerpoScreen({ store }: CuerpoScreenProps) {
         <div className="row-between">
           <div>
             <div className="font-bold text-sm">
-              Meta diaria de proteína ({state.profile.proteinGoalMin}–{state.profile.proteinGoalMax}{' '}
-              g)
+              {cu.proteinGoal(state.profile.proteinGoalMin, state.profile.proteinGoalMax)}
             </div>
-            <div className="text-xs text-muted">
-              Ritmo objetivo: {state.profile.monthlyWeightGainGoal}
-            </div>
+            {state.profile.monthlyWeightGainGoal && (
+              <div className="text-xs text-muted">
+                {cu.pace(state.profile.monthlyWeightGainGoal)}
+              </div>
+            )}
           </div>
           <div className="row-center">
             <button
               type="button"
               className={`chip ${todayProtein?.reachedGoal === true ? 'tone-success' : ''}`}
+              aria-pressed={todayProtein?.reachedGoal === true}
               onClick={() => store.toggleProteinForDate(todayIso, true)}
             >
-              <Check size={14} /> Sí
+              <Check size={14} /> {t.common.yes}
             </button>
             <button
               type="button"
               className={`chip ${todayProtein?.reachedGoal === false ? 'tone-warning' : ''}`}
+              aria-pressed={todayProtein?.reachedGoal === false}
               onClick={() => store.toggleProteinForDate(todayIso, false)}
             >
-              <X size={14} /> No
+              <X size={14} /> {t.common.no}
             </button>
           </div>
         </div>
@@ -303,7 +327,48 @@ export function CuerpoScreen({ store }: CuerpoScreenProps) {
                 key={p.date}
                 className={`badge ${p.reachedGoal ? 'badge-success' : 'badge-warning'}`}
               >
-                {formatDateShort(p.date)}: {p.reachedGoal ? 'Sí' : 'No'}
+                {formatDateShort(p.date)}: {p.reachedGoal ? t.common.yes : t.common.no}
+              </span>
+            ))}
+          </div>
+        )}
+
+        <div className="divider" />
+
+        {/* Creatina diaria */}
+        <div className="row-between">
+          <div>
+            <div className="font-bold text-sm">{cu.creatine}</div>
+            <div className="text-xs text-muted">{cu.creatineHint}</div>
+          </div>
+          <div className="row-center">
+            <button
+              type="button"
+              className={`chip ${todayCreatine?.taken === true ? 'tone-success' : ''}`}
+              aria-pressed={todayCreatine?.taken === true}
+              onClick={() => store.toggleCreatineForDate(todayIso, true)}
+            >
+              <Check size={14} /> {t.common.yes}
+            </button>
+            <button
+              type="button"
+              className={`chip ${todayCreatine?.taken === false ? 'tone-warning' : ''}`}
+              aria-pressed={todayCreatine?.taken === false}
+              onClick={() => store.toggleCreatineForDate(todayIso, false)}
+            >
+              <X size={14} /> {t.common.no}
+            </button>
+          </div>
+        </div>
+
+        {recentCreatine.length > 0 && (
+          <div className="chip-scroll">
+            {recentCreatine.map((c) => (
+              <span
+                key={c.date}
+                className={`badge ${c.taken ? 'badge-success' : 'badge-warning'}`}
+              >
+                {formatDateShort(c.date)}: {c.taken ? t.common.yes : t.common.no}
               </span>
             ))}
           </div>
@@ -315,9 +380,9 @@ export function CuerpoScreen({ store }: CuerpoScreenProps) {
         <div className="row-between">
           <div className="row-center">
             <Scale size={18} color="var(--accent-primary)" />
-            <span className="font-bold">Peso corporal</span>
+            <span className="font-bold">{cu.bodyWeight}</span>
           </div>
-          <span className="badge badge-info">Ref. informe: {PERIMETER_REFERENCES.weightKg}</span>
+          <span className="badge badge-info">{cu.reportRef(PERIMETER_REFERENCES.weightKg)}</span>
         </div>
 
         <div className="grid-3">
@@ -325,40 +390,45 @@ export function CuerpoScreen({ store }: CuerpoScreenProps) {
             <span className="font-bold" style={{ fontSize: 21 }}>
               {weeklyWeight.average !== null ? fmtNum(weeklyWeight.average) : '—'}
             </span>
-            <span className="solid-unit">Prom. sem (kg)</span>
+            <span className="solid-unit">{cu.weeklyAvg}</span>
           </div>
           <div className="solid-metric-box">
             <span className="font-bold" style={{ fontSize: 21 }}>
               {fmtNum(latestWithWeight?.weightKg)}
             </span>
-            <span className="solid-unit">Último (kg)</span>
+            <span className="solid-unit">{cu.latest}</span>
           </div>
           <div className="solid-metric-box">
             <span className="font-bold" style={{ fontSize: 21 }}>
               {latestWithWeight?.weightKg && baseline2023?.weightKg
-                ? `${latestWithWeight.weightKg - baseline2023.weightKg > 0 ? '+' : ''}${(
-                    latestWithWeight.weightKg - baseline2023.weightKg
-                  )
-                    .toFixed(1)
-                    .replace('.', ',')}`
+                ? `${latestWithWeight.weightKg - baseline2023.weightKg > 0 ? '+' : ''}${formatNumber(
+                    latestWithWeight.weightKg - baseline2023.weightKg,
+                    lang
+                  )}`
                 : '—'}
             </span>
-            <span className="solid-unit">vs 2023 (kg)</span>
+            <span className="solid-unit">
+              {cu.vsBase(baseline2023 ? baseline2023.date.slice(0, 4) : referenceYear)}
+            </span>
           </div>
         </div>
 
         {latestWithWeight?.conditions.toConfirm && (
           <div className="text-xs" style={{ color: 'var(--warning)' }}>
-            Última medición tomada {latestWithWeight.conditions.contextLabel?.toLowerCase()}:
-            conviene repetir peso y cintura a la mañana en ayunas.
+            {cu.retakeWarning(latestWithWeight.conditions.contextLabel ?? cu.contextOther)}
           </div>
         )}
 
         <MiniChart
           points={weightChartPoints}
           unit="kg"
-          referenceValue={63.3}
-          referenceLabel="Ref. 63,3 kg"
+          referenceValue={weightReferenceKg}
+          referenceLabel={
+            weightReferenceKg !== undefined
+              ? cu.refLabel(formatNumber(weightReferenceKg, lang))
+              : undefined
+          }
+          emptyText={t.common.noChartData}
         />
       </div>
 
@@ -367,7 +437,7 @@ export function CuerpoScreen({ store }: CuerpoScreenProps) {
         <div className="row-between">
           <div className="row-center">
             <Ruler size={18} color="var(--accent-secondary)" />
-            <span className="font-bold">Perímetros (lado derecho)</span>
+            <span className="font-bold">{cu.perimeters}</span>
           </div>
           <span className="text-xs text-muted">
             {baseline2023 ? formatDateShort(baseline2023.date) : ''} vs{' '}
@@ -378,30 +448,30 @@ export function CuerpoScreen({ store }: CuerpoScreenProps) {
         <table className="data-table">
           <thead>
             <tr>
-              <th>Medida</th>
-              <th>2023</th>
-              <th>Última</th>
-              <th>Cambio</th>
-              <th>Ref.</th>
+              <th>{cu.thMeasure}</th>
+              <th>{baseline2023 ? baseline2023.date.slice(0, 4) : referenceYear}</th>
+              <th>{cu.thLatest}</th>
+              <th>{cu.thChange}</th>
+              <th>{cu.thRef}</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td>Brazo rel.</td>
+              <td>{cu.armRelaxed}</td>
               <td>{fmtNum(baseline2023?.brazoRelajado)}</td>
               <td className="font-bold">{fmtNum(latestWithPerimeters?.brazoRelajado)}</td>
               <td>{fmtDelta(latestWithPerimeters?.brazoRelajado, baseline2023?.brazoRelajado)}</td>
               <td className="text-muted">—</td>
             </tr>
             <tr>
-              <td>Brazo tens.</td>
+              <td>{cu.armFlexed}</td>
               <td>{fmtNum(baseline2023?.brazoTension)}</td>
               <td className="font-bold">{fmtNum(latestWithPerimeters?.brazoTension)}</td>
               <td>{fmtDelta(latestWithPerimeters?.brazoTension, baseline2023?.brazoTension)}</td>
-              <td className="text-muted">dif &gt;2</td>
+              <td className="text-muted">{cu.armDiffRef}</td>
             </tr>
             <tr>
-              <td className="text-muted">Dif. tens−rel</td>
+              <td className="text-muted">{cu.armDiff}</td>
               <td>{fmtNum(baseArmDiff)}</td>
               <td className="font-bold" style={{ color: 'var(--accent-primary)' }}>
                 {fmtNum(latestArmDiff)}
@@ -410,7 +480,7 @@ export function CuerpoScreen({ store }: CuerpoScreenProps) {
               <td className="text-muted">{PERIMETER_REFERENCES.brazoDiff}</td>
             </tr>
             <tr>
-              <td>Cintura</td>
+              <td>{cu.waist}</td>
               <td>{fmtNum(baseline2023?.cintura)}</td>
               <td className="font-bold">
                 {fmtNum(latestWithPerimeters?.cintura)}
@@ -420,28 +490,28 @@ export function CuerpoScreen({ store }: CuerpoScreenProps) {
               <td className="text-muted">{PERIMETER_REFERENCES.cintura}</td>
             </tr>
             <tr>
-              <td>Cadera</td>
+              <td>{cu.hip}</td>
               <td>{fmtNum(baseline2023?.cadera)}</td>
               <td className="font-bold">{fmtNum(latestWithPerimeters?.cadera)}</td>
               <td>{fmtDelta(latestWithPerimeters?.cadera, baseline2023?.cadera)}</td>
               <td className="text-muted">{PERIMETER_REFERENCES.cadera}</td>
             </tr>
             <tr>
-              <td>Muslo máx.</td>
+              <td>{cu.thighMax}</td>
               <td>{fmtNum(baseline2023?.musloMaximo)}</td>
               <td className="font-bold">{fmtNum(latestWithPerimeters?.musloMaximo)}</td>
               <td>{fmtDelta(latestWithPerimeters?.musloMaximo, baseline2023?.musloMaximo)}</td>
               <td className="text-muted">{PERIMETER_REFERENCES.musloMaximo}</td>
             </tr>
             <tr>
-              <td>Muslo medio</td>
+              <td>{cu.thighMid}</td>
               <td>{fmtNum(baseline2023?.musloMedio)}</td>
               <td className="font-bold">{fmtNum(latestWithPerimeters?.musloMedio)}</td>
               <td>{fmtDelta(latestWithPerimeters?.musloMedio, baseline2023?.musloMedio)}</td>
               <td className="text-muted">{PERIMETER_REFERENCES.musloMedio}</td>
             </tr>
             <tr>
-              <td>Pantorrilla</td>
+              <td>{cu.calf}</td>
               <td>{fmtNum(baseline2023?.pantorrilla)}</td>
               <td className="font-bold">{fmtNum(latestWithPerimeters?.pantorrilla)}</td>
               <td>{fmtDelta(latestWithPerimeters?.pantorrilla, baseline2023?.pantorrilla)}</td>
@@ -453,7 +523,7 @@ export function CuerpoScreen({ store }: CuerpoScreenProps) {
 
       {/* Historial de mediciones y fotos */}
       <div className="glass-card stack-sm">
-        <div className="font-bold">Registro de mediciones ({sortedMeasurements.length})</div>
+        <div className="font-bold">{cu.log(sortedMeasurements.length)}</div>
         <div className="stack-xs">
           {sortedMeasurements.map((m) => (
             <div key={m.id} className="glass-soft stack-xs" style={{ padding: '10px 12px' }}>
@@ -465,13 +535,15 @@ export function CuerpoScreen({ store }: CuerpoScreenProps) {
                   )}
                 </div>
                 <div className="row-center">
-                  {m.conditions.toConfirm && <span className="badge badge-warning">A confirmar</span>}
+                  {m.conditions.toConfirm && (
+                    <span className="badge badge-warning">{t.common.toConfirm}</span>
+                  )}
                   {m.id !== 'm-2023-01-11' && (
                     <button
                       type="button"
                       className="btn btn-sm btn-glass"
                       style={{ minHeight: 30, padding: '4px 8px' }}
-                      aria-label="Eliminar medición"
+                      aria-label={cu.deleteMeasurement}
                       onClick={() => store.deleteMeasurement(m.id)}
                     >
                       <Trash2 size={13} />
@@ -490,7 +562,7 @@ export function CuerpoScreen({ store }: CuerpoScreenProps) {
                       key={ph.id}
                       type="button"
                       onClick={() => setLightboxPhoto(ph)}
-                      aria-label={`Ver foto ${ph.label}`}
+                      aria-label={cu.viewPhoto(ph.label)}
                     >
                       <img
                         src={ph.dataUrl}
@@ -522,7 +594,7 @@ export function CuerpoScreen({ store }: CuerpoScreenProps) {
           onClick={() => setShowProtocol((v) => !v)}
         >
           <span className="row-center font-bold text-sm">
-            <Info size={16} color="var(--accent-primary)" /> Protocolo de medición corporal
+            <Info size={16} color="var(--accent-primary)" /> {cu.protocol}
           </span>
           {showProtocol ? <ChevronUp size={17} /> : <ChevronDown size={17} />}
         </button>
@@ -530,16 +602,14 @@ export function CuerpoScreen({ store }: CuerpoScreenProps) {
         {showProtocol && (
           <div className="stack-xs" style={{ marginTop: 8 }}>
             <p className="text-xs text-secondary" style={{ margin: 0 }}>
-              A la mañana, en ayunas, después de ir al baño y sin haber entrenado. Cinta flexible
-              horizontal sin apretar, siempre lado derecho. Tomar cada medida 2 veces (si difieren
-              &gt;0,5 cm, hacer una tercera y usar la del medio).
+              {cu.protocolText}
             </p>
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>Medida</th>
-                  <th>Dónde</th>
-                  <th>Estado</th>
+                  <th>{cu.thMeasure}</th>
+                  <th>{cu.thWhere}</th>
+                  <th>{cu.thState}</th>
                 </tr>
               </thead>
               <tbody>
@@ -564,8 +634,9 @@ export function CuerpoScreen({ store }: CuerpoScreenProps) {
           style={{ width: '100%' }}
           onClick={() => setShowAnthro2023((v) => !v)}
         >
-          <span className="font-bold text-sm">
-            Antropometría 2023 · Fraccionamiento 5 componentes
+          <span className="row-center font-bold text-sm" style={{ textAlign: 'left' }}>
+            {cu.anthroTitle(referenceYear)}
+            {isDemoReference && <span className="badge badge-warning">{t.common.sampleData}</span>}
           </span>
           {showAnthro2023 ? <ChevronUp size={17} /> : <ChevronDown size={17} />}
         </button>
@@ -573,31 +644,30 @@ export function CuerpoScreen({ store }: CuerpoScreenProps) {
         {showAnthro2023 && (
           <div className="stack-sm" style={{ marginTop: 8 }}>
             <div className="chip-row">
-              <span className="badge badge-info">Talla: {ANTHROPOMETRY_2023.heightCm} cm</span>
+              <span className="badge badge-info">{cu.height(ANTHROPOMETRY_2023.heightCm)}</span>
               <span className="badge badge-warning">
-                Músculo/Óseo: {ANTHROPOMETRY_2023.muscleBoneRatio} (ref{' '}
-                {ANTHROPOMETRY_2023.muscleBoneRef})
+                {cu.muscleBone(ANTHROPOMETRY_2023.muscleBoneRatio, ANTHROPOMETRY_2023.muscleBoneRef)}
               </span>
               <span className="badge badge-muted">
-                6 pliegues: {ANTHROPOMETRY_2023.skinfoldsSumMm} mm
+                {cu.skinfoldsSum(ANTHROPOMETRY_2023.skinfoldsSumMm)}
               </span>
             </div>
 
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>Componente</th>
+                  <th>{cu.thComponent}</th>
                   <th>%</th>
                   <th>Kg</th>
-                  <th>Referencia</th>
+                  <th>{cu.thReference}</th>
                 </tr>
               </thead>
               <tbody>
                 {ANTHROPOMETRY_2023.components.map((c) => (
                   <tr key={c.name}>
                     <td className="font-bold">{c.name}</td>
-                    <td>{c.pct.toFixed(1).replace('.', ',')} %</td>
-                    <td>{c.kg.toFixed(1).replace('.', ',')}</td>
+                    <td>{formatNumber(c.pct, lang)} %</td>
+                    <td>{formatNumber(c.kg, lang)}</td>
                     <td className="text-muted">{c.ref}</td>
                   </tr>
                 ))}
@@ -605,10 +675,15 @@ export function CuerpoScreen({ store }: CuerpoScreenProps) {
             </table>
 
             <div className="text-xs text-secondary">
-              <strong>Objetivo del informe:</strong> {ANTHROPOMETRY_2023.goalSummary}
+              <strong>{cu.reportGoal}</strong> {ANTHROPOMETRY_2023.goalSummary}
             </div>
+            {isDemoReference && ANTHROPOMETRY_2023.note && (
+              <div className="text-xs" style={{ color: 'var(--warning)' }}>
+                {ANTHROPOMETRY_2023.note}
+              </div>
+            )}
             <div className="text-xs text-muted">
-              Pliegues (mm):{' '}
+              {cu.skinfolds}{' '}
               {ANTHROPOMETRY_2023.skinfolds.map((s) => `${s.name} ${s.mm}`).join(' · ')}
             </div>
           </div>
@@ -623,14 +698,17 @@ export function CuerpoScreen({ store }: CuerpoScreenProps) {
           style={{ width: '100%' }}
           onClick={() => setShowNutrition2023((v) => !v)}
         >
-          <span className="font-bold text-sm">Plan alimentario 2023 · Porciones y Whey</span>
+          <span className="row-center font-bold text-sm" style={{ textAlign: 'left' }}>
+            {cu.nutritionTitle(referenceYear)}
+            {isDemoReference && <span className="badge badge-warning">{t.common.sampleData}</span>}
+          </span>
           {showNutrition2023 ? <ChevronUp size={17} /> : <ChevronDown size={17} />}
         </button>
 
         {showNutrition2023 && (
           <div className="stack-xs" style={{ marginTop: 8 }}>
             <div className="text-xs text-muted">
-              Calculado para {NUTRITION_2023.calculatedForKg} kg · {NUTRITION_2023.stage}
+              {cu.calculatedFor(NUTRITION_2023.calculatedForKg, NUTRITION_2023.stage)}
             </div>
             <div className="chip-row">
               {NUTRITION_2023.portions.map((p) => (
@@ -643,10 +721,10 @@ export function CuerpoScreen({ store }: CuerpoScreenProps) {
               {NUTRITION_2023.proteinGoalNote}
             </p>
             <p className="text-xs text-muted" style={{ margin: 0 }}>
-              <strong>Whey:</strong> {NUTRITION_2023.wheyNote}
+              <strong>{cu.wheyLabel}</strong> {NUTRITION_2023.wheyNote}
             </p>
             <p className="text-xs text-muted" style={{ margin: 0 }}>
-              <strong>Creatina:</strong> {NUTRITION_2023.creatineNote}
+              <strong>{cu.creatineLabel}</strong> {NUTRITION_2023.creatineNote}
             </p>
           </div>
         )}
@@ -665,7 +743,7 @@ export function CuerpoScreen({ store }: CuerpoScreenProps) {
             className="btn btn-sm btn-glass"
             style={{ position: 'absolute', top: 18, right: 18 }}
             onClick={() => setLightboxPhoto(null)}
-            aria-label="Cerrar foto"
+            aria-label={cu.closePhoto}
           >
             <X size={20} />
           </button>
@@ -679,15 +757,19 @@ export function CuerpoScreen({ store }: CuerpoScreenProps) {
 
       {/* SHEET: NUEVA MEDICIÓN */}
       <BottomSheet
+        closeLabel={t.common.close}
         open={showAddSheet}
-        title="Registrar medición corporal"
+        title={cu.addTitle}
         onClose={() => setShowAddSheet(false)}
       >
         <div className="stack-sm">
           <div className="grid-2">
             <div className="stack-xs">
-              <label className="section-label">Fecha</label>
+              <label className="section-label" htmlFor="measurement-date">
+                {cu.date}
+              </label>
               <input
+                id="measurement-date"
                 type="date"
                 className="input"
                 value={date}
@@ -695,11 +777,14 @@ export function CuerpoScreen({ store }: CuerpoScreenProps) {
               />
             </div>
             <div className="stack-xs">
-              <label className="section-label">Peso (kg)</label>
+              <label className="section-label" htmlFor="measurement-weight">
+                {cu.weightKg}
+              </label>
               <input
+                id="measurement-weight"
                 inputMode="decimal"
                 className="input"
-                placeholder="Ej. 63,5"
+                placeholder={cu.weightPlaceholder}
                 value={weightKg}
                 onChange={(e) => setWeightKg(e.target.value)}
               />
@@ -708,90 +793,101 @@ export function CuerpoScreen({ store }: CuerpoScreenProps) {
 
           <div className="stack-xs">
             <span className="section-label" style={{ margin: 0 }}>
-              Condiciones de la medición
+              {cu.conditions}
             </span>
             <div className="chip-row">
               <button
                 type="button"
                 className={`chip ${fasting ? 'tone-success' : ''}`}
+                aria-pressed={fasting}
                 onClick={() => setFasting((v) => !v)}
               >
-                En ayunas
+                {cu.fasting}
               </button>
               <button
                 type="button"
                 className={`chip ${morning ? 'tone-success' : ''}`}
+                aria-pressed={morning}
                 onClick={() => setMorning((v) => !v)}
               >
-                A la mañana
+                {cu.morning}
               </button>
               <button
                 type="button"
                 className={`chip ${afterBathroom ? 'tone-success' : ''}`}
+                aria-pressed={afterBathroom}
                 onClick={() => setAfterBathroom((v) => !v)}
               >
-                Post baño
+                {cu.afterBathroom}
               </button>
               <button
                 type="button"
                 className={`chip ${noWorkout ? 'tone-success' : ''}`}
+                aria-pressed={noWorkout}
                 onClick={() => setNoWorkout((v) => !v)}
               >
-                Sin entrenar
+                {cu.noWorkout}
               </button>
             </div>
           </div>
 
           <div className="section-label" style={{ margin: '4px 0 0' }}>
-            Perímetros opcionales (cm · lado derecho)
+            {cu.perimetersOptional}
           </div>
           <div className="grid-2">
             <input
               inputMode="decimal"
               className="input"
-              placeholder="Brazo relajado"
+              placeholder={cu.armRelaxedFull}
+              aria-label={cu.armRelaxedFull}
               value={brazoRelajado}
               onChange={(e) => setBrazoRelajado(e.target.value)}
             />
             <input
               inputMode="decimal"
               className="input"
-              placeholder="Brazo en tensión"
+              placeholder={cu.armFlexedFull}
+              aria-label={cu.armFlexedFull}
               value={brazoTension}
               onChange={(e) => setBrazoTension(e.target.value)}
             />
             <input
               inputMode="decimal"
               className="input"
-              placeholder="Cintura"
+              placeholder={cu.waist}
+              aria-label={cu.waist}
               value={cintura}
               onChange={(e) => setCintura(e.target.value)}
             />
             <input
               inputMode="decimal"
               className="input"
-              placeholder="Cadera"
+              placeholder={cu.hip}
+              aria-label={cu.hip}
               value={cadera}
               onChange={(e) => setCadera(e.target.value)}
             />
             <input
               inputMode="decimal"
               className="input"
-              placeholder="Muslo máximo"
+              placeholder={cu.thighMaxFull}
+              aria-label={cu.thighMaxFull}
               value={musloMaximo}
               onChange={(e) => setMusloMaximo(e.target.value)}
             />
             <input
               inputMode="decimal"
               className="input"
-              placeholder="Muslo medio"
+              placeholder={cu.thighMid}
+              aria-label={cu.thighMid}
               value={musloMedio}
               onChange={(e) => setMusloMedio(e.target.value)}
             />
             <input
               inputMode="decimal"
               className="input"
-              placeholder="Pantorrilla"
+              placeholder={cu.calf}
+              aria-label={cu.calf}
               value={pantorrilla}
               onChange={(e) => setPantorrilla(e.target.value)}
             />
@@ -799,7 +895,7 @@ export function CuerpoScreen({ store }: CuerpoScreenProps) {
 
           <div className="stack-xs">
             <label className="btn btn-sm btn-glass" style={{ cursor: 'pointer' }}>
-              <Camera size={16} /> Agregar foto de progreso (comprimida local)
+              <Camera size={16} /> {cu.addPhoto}
               <input
                 type="file"
                 accept="image/*"
@@ -807,15 +903,20 @@ export function CuerpoScreen({ store }: CuerpoScreenProps) {
                 onChange={handlePhotoUpload}
               />
             </label>
+            {photoError && (
+              <div className="text-xs" role="alert" style={{ color: 'var(--danger)' }}>
+                {cu.photoError}
+              </div>
+            )}
             {photos.length > 0 && (
               <div className="chip-row">
                 {photos.map((ph) => (
                   <span key={ph.id} className="badge badge-info">
-                    Foto adjunta
+                    {cu.photoAttached}
                     <button
                       type="button"
                       onClick={() => setPhotos((prev) => prev.filter((p) => p.id !== ph.id))}
-                      aria-label="Quitar foto"
+                      aria-label={cu.removePhoto}
                     >
                       <X size={11} />
                     </button>
@@ -827,7 +928,7 @@ export function CuerpoScreen({ store }: CuerpoScreenProps) {
 
           <textarea
             className="textarea"
-            placeholder="Notas (opcional)..."
+            placeholder={cu.notesPlaceholder}
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
           />
@@ -838,7 +939,7 @@ export function CuerpoScreen({ store }: CuerpoScreenProps) {
             disabled={!hasAnyFieldFilled}
             onClick={handleSaveMeasurement}
           >
-            {hasAnyFieldFilled ? 'Guardar medición' : 'Ingresá al menos un dato'}
+            {hasAnyFieldFilled ? cu.save : cu.enterOne}
           </button>
         </div>
       </BottomSheet>

@@ -2,8 +2,7 @@ import type { AppLanguage } from '../types/gym';
 
 /**
  * Textos de la landing y del onboarding en español e inglés.
- * TODO(i18n): el resto de la app (pantallas Hoy, Rutina, etc.) todavía está solo en español.
- * Ver docs/02-FRONTEND-PENDIENTE.md.
+ * Los textos de la app por dentro (Hoy, Rutina, etc.) están en `src/i18n/appCopy.ts`.
  */
 export const COPY = {
   es: {
@@ -45,22 +44,70 @@ export const COPY = {
         },
         {
           icon: 'utensils',
-          title: 'Alimentación',
-          text: 'Tu meta diaria de proteína y si comiste antes de entrenar.',
+          title: 'Proteína y creatina',
+          text: 'Tu meta diaria de proteína calculada con tu peso, la creatina del día y si comiste antes de entrenar.',
         },
+      ],
+    },
+    progress: {
+      label: 'Tu progreso',
+      title: 'Mirá tu progreso',
+      text: 'Cada serie suma a tus gráficos: peso de trabajo, 1RM estimado, volumen por músculo y esfuerzo promedio por sesión.',
+      chartTitle: 'Press de banca · 1RM estimado',
+      sample: 'Datos de ejemplo',
+      points: [
+        { label: '4/11', value: 52.5 },
+        { label: '11/11', value: 54 },
+        { label: '18/11', value: 55 },
+        { label: '25/11', value: 57.5 },
+        { label: '2/12', value: 58 },
+        { label: '9/12', value: 60 },
+      ],
+      highlights: [
+        'Te avisa cuándo subir el peso, y cuánto.',
+        'Detecta si un ejercicio se estancó.',
+        'Separa las molestias y el dolor para que no los pases por alto.',
+      ],
+    },
+    devices: {
+      label: 'Dispositivos',
+      title: 'Lo que viene',
+      text: 'Integraciones en desarrollo. Mientras tanto, cargar todo a mano lleva segundos.',
+      items: [
         {
           icon: 'heart',
           title: 'Ritmo cardíaco',
           text: 'Pulso durante el ejercicio y en reposo, desde tu pulsera Xiaomi.',
-          soon: true,
         },
         {
           icon: 'bluetooth',
           title: 'Balanza inteligente',
           text: 'El peso de cada mañana cargado solo desde tu balanza.',
-          soon: true,
         },
       ],
+    },
+    faq: {
+      label: 'Preguntas frecuentes',
+      title: 'Lo que te estás preguntando',
+      items: [
+        {
+          q: '¿Mis datos son privados?',
+          a: 'Sí. Sin cuenta, todo queda guardado en tu teléfono y no sale de ahí. Si iniciás sesión, tus datos se guardan en tu propio espacio en la nube de AWS y solo vos podés verlos. No hay publicidad ni se venden datos.',
+        },
+        {
+          q: '¿Funciona sin conexión?',
+          a: 'Sí. Gymcito se instala como app desde el navegador y registra series, descansos y mediciones sin señal, que es lo normal adentro de un gimnasio.',
+        },
+        {
+          q: '¿Es gratis?',
+          a: 'Sí, es gratis y el código es abierto. Lo podés ver y mejorar en GitHub.',
+        },
+      ],
+    },
+    footer: {
+      repo: 'Código en GitHub',
+      credit: 'Hecho para el hackathon “Amplify Your Ideas” de AWS, con AWS Amplify.',
+      article: 'Artículo del proyecto',
     },
     how: {
       label: 'Cómo funciona',
@@ -99,6 +146,11 @@ export const COPY = {
       back: 'Volver',
       errWeight: 'Ingresá un peso entre 30 y 250 kg, o dejalo vacío.',
       errHeight: 'Ingresá una talla entre 120 y 230 cm, o dejala vacía.',
+      goal: 'Tu objetivo',
+      goals: { gain_muscle: 'Ganar músculo', lose_fat: 'Bajar grasa', maintain: 'Mantener' },
+      days: 'Días por semana que vas a entrenar',
+      proteinPreview: (min: number, max: number) =>
+        `Tu meta de proteína: ${min} a ${max} g por día (1,6 a 2,2 g por kg).`,
     },
   },
   en: {
@@ -140,22 +192,70 @@ export const COPY = {
         },
         {
           icon: 'utensils',
-          title: 'Nutrition',
-          text: 'Your daily protein goal and whether you ate before training.',
+          title: 'Protein and creatine',
+          text: 'Your daily protein goal based on your weight, today’s creatine and whether you ate before training.',
         },
+      ],
+    },
+    progress: {
+      label: 'Your progress',
+      title: 'See your progress',
+      text: 'Every set feeds your charts: working weight, estimated 1RM, volume per muscle and average effort per session.',
+      chartTitle: 'Bench press · estimated 1RM',
+      sample: 'Sample data',
+      points: [
+        { label: '11/4', value: 52.5 },
+        { label: '11/11', value: 54 },
+        { label: '11/18', value: 55 },
+        { label: '11/25', value: 57.5 },
+        { label: '12/2', value: 58 },
+        { label: '12/9', value: 60 },
+      ],
+      highlights: [
+        'Tells you when to go up in weight, and by how much.',
+        'Spots exercises that have plateaued.',
+        'Flags discomfort and pain so you don’t miss them.',
+      ],
+    },
+    devices: {
+      label: 'Devices',
+      title: 'What’s next',
+      text: 'Integrations in progress. Until then, logging everything by hand takes seconds.',
+      items: [
         {
           icon: 'heart',
           title: 'Heart rate',
           text: 'Pulse during exercise and at rest, from your Xiaomi band.',
-          soon: true,
         },
         {
           icon: 'bluetooth',
           title: 'Smart scale',
           text: 'Your morning weight logged automatically from your scale.',
-          soon: true,
         },
       ],
+    },
+    faq: {
+      label: 'FAQ',
+      title: 'What you are probably wondering',
+      items: [
+        {
+          q: 'Is my data private?',
+          a: 'Yes. Without an account, everything stays on your phone. If you sign in, your data is stored in your own private space in the AWS cloud and only you can see it. No ads, and your data is never sold.',
+        },
+        {
+          q: 'Does it work offline?',
+          a: 'Yes. Gymcito installs as an app from your browser and logs sets, rests and measurements with no signal, which is how most gyms are.',
+        },
+        {
+          q: 'Is it free?',
+          a: 'Yes, it is free and open source. You can read and improve the code on GitHub.',
+        },
+      ],
+    },
+    footer: {
+      repo: 'Code on GitHub',
+      credit: 'Built for the AWS “Amplify Your Ideas” hackathon, with AWS Amplify.',
+      article: 'Project article',
     },
     how: {
       label: 'How it works',
@@ -194,6 +294,11 @@ export const COPY = {
       back: 'Back',
       errWeight: 'Enter a weight between 30 and 250 kg, or leave it empty.',
       errHeight: 'Enter a height between 120 and 230 cm, or leave it empty.',
+      goal: 'Your goal',
+      goals: { gain_muscle: 'Gain muscle', lose_fat: 'Lose fat', maintain: 'Maintain' },
+      days: 'Days per week you plan to train',
+      proteinPreview: (min: number, max: number) =>
+        `Your protein goal: ${min} to ${max} g per day (1.6 to 2.2 g per kg).`,
     },
   },
 } as const;

@@ -39,6 +39,9 @@ export type Enjoyment = 'liked' | 'neutral' | 'disliked';
 
 export type AppLanguage = 'es' | 'en';
 
+/** Objetivo de entrenamiento que se pide en el onboarding y se edita en Perfil. */
+export type TrainingGoal = 'gain_muscle' | 'lose_fat' | 'maintain';
+
 export interface Exercise {
   id: string;
   name: string;
@@ -200,6 +203,12 @@ export interface DailyProteinLog {
   note?: string;
 }
 
+/** Registro diario de creatina (sí o no), al lado del de proteína. */
+export interface DailyCreatineLog {
+  date: string; // YYYY-MM-DD
+  taken: boolean;
+}
+
 export interface UserProfile {
   name: string;
   birthDate: string;
@@ -213,11 +222,45 @@ export interface UserProfile {
   weightKg?: number | null;
   onboardingDone?: boolean;
   language?: AppLanguage;
+  goal?: TrainingGoal;
+  trainingDaysPerWeek?: number;
+}
+
+/** Informe del nutricionista (antropometría y plan). Es del usuario: viaja con su cuenta. */
+export interface ReferenceData {
+  anthropometry2023: {
+    date: string;
+    weightKg: number;
+    heightCm: number;
+    muscleBoneRatio: number;
+    muscleBoneRef: string;
+    skinfoldsSumMm: number;
+    skinfoldsRef: string;
+    skinfolds: { name: string; mm: number }[];
+    components: { name: string; pct: number; kg: number; ref: string }[];
+    goalSummary: string;
+    note: string;
+  };
+  nutrition2023: {
+    calculatedForKg: number;
+    stage: string;
+    portions: { group: string; count: number }[];
+    wheyNote: string;
+    creatineNote: string;
+    proteinGoalNote: string;
+  };
+  perimeterReferences: Record<
+    'weightKg' | 'brazoDiff' | 'cintura' | 'cadera' | 'musloMaximo' | 'musloMedio' | 'pantorrilla',
+    string
+  >;
+  /** true cuando son los datos de ejemplo del repo, no los del usuario. */
+  isDemo?: boolean;
 }
 
 export interface AppState {
   version: number;
   profile: UserProfile;
+  reference: ReferenceData;
   exercises: Exercise[];
   routines: Routine[];
   activeRoutineId: string;
@@ -225,6 +268,8 @@ export interface AppState {
   activeSessionId: string | null;
   measurements: BodyMeasurement[];
   proteinLogs: DailyProteinLog[];
+  /** Opcional: los estados guardados antes de que existiera pueden no tenerlo. */
+  creatineLogs?: DailyCreatineLog[];
 }
 
-export type TabId = 'hoy' | 'rutina' | 'ejercicios' | 'progreso' | 'cuerpo';
+export type TabId = 'hoy' | 'rutina' | 'ejercicios' | 'progreso' | 'cuerpo' | 'perfil';

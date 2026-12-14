@@ -16,3 +16,5 @@ Plan app gimnasio.md
 
 # Datos personales reales (se cargan en local o a tu cuenta tras el login)
 /private/
+
+/amplify.local.json

@@ -10,26 +10,37 @@ import {
 } from 'lucide-react';
 import { BottomSheet } from '../components/BottomSheet';
 import { MiniChart } from '../components/MiniChart';
+import { APP_COPY, detectLanguage } from '../i18n/appCopy';
 import type { GymStore } from '../store/useGymStore';
-import type { EquipmentType, Exercise, MeasureType, MuscleGroup } from '../types/gym';
+import type {
+  AppLanguage,
+  EquipmentType,
+  Exercise,
+  MeasureType,
+  MuscleGroup,
+} from '../types/gym';
 import {
-  EQUIPMENT_LABELS,
-  MUSCLE_LABELS,
-  RIR_OPTIONS,
   computeExerciseRecords,
   computeExerciseSuggestion,
   estimate1RM,
   formatDateShort,
+  formatNumber,
   formatWeight,
   getExerciseHistory,
+  getExerciseRatingInSession,
 } from '../utils/calculations';
 
 interface EjerciciosScreenProps {
   store: GymStore;
+  language?: AppLanguage;
 }
 
-export function EjerciciosScreen({ store }: EjerciciosScreenProps) {
+export function EjerciciosScreen({ store, language }: EjerciciosScreenProps) {
   const { state } = store;
+  const lang = language ?? detectLanguage(state.profile.language);
+  const t = APP_COPY[lang];
+  const ej = t.ejercicios;
+  const fw = (w: number | null) => formatWeight(w, lang);
   const exMap = useMemo(
     () => new Map(state.exercises.map((e) => [e.id, e])),
     [state.exercises]
@@ -85,11 +96,11 @@ export function EjerciciosScreen({ store }: EjerciciosScreenProps) {
       const qOk =
         !q ||
         ex.name.toLowerCase().includes(q) ||
-        MUSCLE_LABELS[ex.primaryMuscle].toLowerCase().includes(q) ||
-        EQUIPMENT_LABELS[ex.equipment]?.toLowerCase().includes(q);
+        t.muscles[ex.primaryMuscle].toLowerCase().includes(q) ||
+        t.equipment[ex.equipment]?.toLowerCase().includes(q);
       return mOk && cOk && qOk;
     });
-  }, [state.exercises, query, muscleFilter, onlyToConfirm, exerciseMeta]);
+  }, [state.exercises, query, muscleFilter, onlyToConfirm, exerciseMeta, t]);
 
   const selectedEx: Exercise | null = selectedExId ? exMap.get(selectedExId) ?? null : null;
 
@@ -100,8 +111,18 @@ export function EjerciciosScreen({ store }: EjerciciosScreenProps) {
 
   const selectedSuggestion = useMemo(() => {
     if (!selectedEx) return null;
-    return computeExerciseSuggestion(selectedEx, state.sessions);
-  }, [selectedEx, state.sessions]);
+    return computeExerciseSuggestion(selectedEx, state.sessions, undefined, lang);
+  }, [selectedEx, state.sessions, lang]);
+
+  /** Promedio de esfuerzo (1–10) de las sesiones en que se calificó este ejercicio. */
+  const selectedAvgEffort = useMemo(() => {
+    if (!selectedEx) return null;
+    const efforts = selectedHistory
+      .map((h) => getExerciseRatingInSession(h.session, selectedEx.id)?.effort)
+      .filter((e): e is number => typeof e === 'number');
+    if (efforts.length === 0) return null;
+    return Math.round((efforts.reduce((a, e) => a + e, 0) / efforts.length) * 10) / 10;
+  }, [selectedEx, selectedHistory]);
 
   const painEvents = useMemo(() => {
     if (!selectedEx) return [];
@@ -179,17 +200,15 @@ export function EjerciciosScreen({ store }: EjerciciosScreenProps) {
     <div className="stack-md">
       <div className="screen-header">
         <div>
-          <h1 className="screen-title">Ejercicios</h1>
-          <p className="screen-subtitle">
-            {state.exercises.length} ejercicios · buscador por músculo e historial
-          </p>
+          <h1 className="screen-title">{ej.title}</h1>
+          <p className="screen-subtitle">{ej.subtitle(state.exercises.length)}</p>
         </div>
         <button
           type="button"
           className="btn btn-sm btn-primary"
           onClick={() => setShowNewSheet(true)}
         >
-          <Plus size={15} /> Nuevo
+          <Plus size={15} /> {ej.newButton}
         </button>
       </div>
 
@@ -208,7 +227,8 @@ export function EjerciciosScreen({ store }: EjerciciosScreenProps) {
         <input
           className="input"
           style={{ paddingLeft: 38 }}
-          placeholder="Buscar ejercicio, máquina o músculo..."
+          placeholder={ej.searchPlaceholder}
+          aria-label={ej.searchPlaceholder}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
@@ -222,7 +242,7 @@ export function EjerciciosScreen({ store }: EjerciciosScreenProps) {
             className={`chip ${onlyToConfirm ? 'tone-warning' : ''}`}
             onClick={() => setOnlyToConfirm((v) => !v)}
           >
-            <AlertCircle size={13} /> A confirmar ({confirmExerciseCount})
+            <AlertCircle size={13} /> {ej.toConfirmFilter(confirmExerciseCount)}
           </button>
         )}
         <button
@@ -233,16 +253,16 @@ export function EjerciciosScreen({ store }: EjerciciosScreenProps) {
             setOnlyToConfirm(false);
           }}
         >
-          Todos ({state.exercises.length})
+          {ej.all(state.exercises.length)}
         </button>
-        {(Object.keys(MUSCLE_LABELS) as MuscleGroup[]).map((m) => (
+        {(Object.keys(t.muscles) as MuscleGroup[]).map((m) => (
           <button
             key={m}
             type="button"
             className={`chip ${muscleFilter === m ? 'active' : ''}`}
             onClick={() => setMuscleFilter(m)}
           >
-            {MUSCLE_LABELS[m]}
+            {t.muscles[m]}
           </button>
         ))}
       </div>
@@ -252,7 +272,7 @@ export function EjerciciosScreen({ store }: EjerciciosScreenProps) {
         {filtered.length === 0 && (
           <div className="glass-card-compact stack-sm" style={{ textAlign: 'center', padding: 20 }}>
             <div className="text-sm text-muted">
-              No encontramos ejercicios para ese filtro.
+              {ej.noResults}
             </div>
             <button
               type="button"
@@ -263,7 +283,7 @@ export function EjerciciosScreen({ store }: EjerciciosScreenProps) {
                 setShowNewSheet(true);
               }}
             >
-              <Plus size={15} /> Crear “{query.trim() || 'nuevo ejercicio'}”
+              <Plus size={15} /> {ej.createNamed(query.trim() || ej.newExerciseFallback)}
             </button>
           </div>
         )}
@@ -287,36 +307,32 @@ export function EjerciciosScreen({ store }: EjerciciosScreenProps) {
                 <div>
                   <div className="font-bold">{ex.name}</div>
                   <div className="text-xs text-muted" style={{ marginTop: 2 }}>
-                    {MUSCLE_LABELS[ex.primaryMuscle]} · {EQUIPMENT_LABELS[ex.equipment]}
+                    {t.muscles[ex.primaryMuscle]} · {t.equipment[ex.equipment]}
                   </div>
                 </div>
                 {rec ? (
-                  <div className="solid-metric-pill text-xs">
-                    {formatWeight(rec.bestWeightKg)}
-                  </div>
+                  <div className="solid-metric-pill text-xs">{fw(rec.bestWeightKg)}</div>
                 ) : (
-                  <span className="text-xs text-muted">Sin registro</span>
+                  <span className="text-xs text-muted">{ej.noRecord}</span>
                 )}
               </div>
 
               {(rec || sessionsCount > 0 || hasConfirm || hasPain) && (
                 <div className="chip-row" style={{ marginTop: 8 }}>
                   {rec && rec.best1RM > 0 && (
-                    <span className="badge badge-info">1RM est. {rec.best1RM} kg</span>
+                    <span className="badge badge-info">{ej.est1rmBadge(rec.best1RM)}</span>
                   )}
                   {sessionsCount > 0 && (
-                    <span className="badge badge-muted">
-                      {sessionsCount} {sessionsCount === 1 ? 'sesión' : 'sesiones'}
-                    </span>
+                    <span className="badge badge-muted">{t.common.sessions(sessionsCount)}</span>
                   )}
                   {hasConfirm && (
                     <span className="badge badge-warning">
-                      <AlertCircle size={11} /> A confirmar
+                      <AlertCircle size={11} /> {t.common.toConfirm}
                     </span>
                   )}
                   {hasPain && (
                     <span className="badge badge-danger">
-                      <AlertTriangle size={11} /> Molestia registrada
+                      <AlertTriangle size={11} /> {ej.painLogged}
                     </span>
                   )}
                 </div>
@@ -328,6 +344,7 @@ export function EjerciciosScreen({ store }: EjerciciosScreenProps) {
 
       {/* SHEET: DETALLE DE EJERCICIO */}
       <BottomSheet
+        closeLabel={t.common.close}
         open={Boolean(selectedEx)}
         title={selectedEx?.name ?? ''}
         onClose={() => {
@@ -338,36 +355,34 @@ export function EjerciciosScreen({ store }: EjerciciosScreenProps) {
         {selectedEx && selectedSuggestion && (
           <div className="stack-md">
             <div className="chip-row">
-              <span className="badge badge-info">{MUSCLE_LABELS[selectedEx.primaryMuscle]}</span>
-              <span className="badge badge-muted">{EQUIPMENT_LABELS[selectedEx.equipment]}</span>
-              <span className="badge badge-muted">
-                {selectedEx.measureType === 'time'
-                  ? 'Por tiempo'
-                  : selectedEx.measureType === 'reps_per_side'
-                    ? 'Reps por lado'
-                    : 'Repeticiones'}
-              </span>
+              <span className="badge badge-info">{t.muscles[selectedEx.primaryMuscle]}</span>
+              <span className="badge badge-muted">{t.equipment[selectedEx.equipment]}</span>
+              <span className="badge badge-muted">{t.measureTypes[selectedEx.measureType]}</span>
             </div>
 
-            {/* Récords en alto contraste */}
-            <div className="grid-2">
+            {/* Récords y esfuerzo promedio en alto contraste */}
+            <div className="grid-3">
               <div className="solid-metric-box">
-                <span className="font-bold" style={{ fontSize: 22 }}>
-                  {records[selectedEx.id]
-                    ? formatWeight(records[selectedEx.id].bestWeightKg)
-                    : '—'}
+                <span className="font-bold" style={{ fontSize: 20 }}>
+                  {records[selectedEx.id] ? fw(records[selectedEx.id].bestWeightKg) : '—'}
                 </span>
                 <span className="solid-unit">
-                  <Award size={11} style={{ verticalAlign: 'middle' }} /> Mejor peso
+                  <Award size={11} style={{ verticalAlign: 'middle' }} /> {ej.bestWeight}
                 </span>
               </div>
               <div className="solid-metric-box">
-                <span className="font-bold" style={{ fontSize: 22 }}>
+                <span className="font-bold" style={{ fontSize: 20 }}>
                   {records[selectedEx.id] && records[selectedEx.id].best1RM > 0
                     ? `${records[selectedEx.id].best1RM} kg`
                     : '—'}
                 </span>
-                <span className="solid-unit">1RM estimado</span>
+                <span className="solid-unit">{ej.est1rm}</span>
+              </div>
+              <div className="solid-metric-box">
+                <span className="font-bold" style={{ fontSize: 20 }}>
+                  {selectedAvgEffort !== null ? `${formatNumber(selectedAvgEffort, lang)}/10` : '—'}
+                </span>
+                <span className="solid-unit">{ej.avgEffort}</span>
               </div>
             </div>
 
@@ -375,7 +390,7 @@ export function EjerciciosScreen({ store }: EjerciciosScreenProps) {
             <div className="glass-soft" style={{ padding: '12px 13px' }}>
               <div className="row-between">
                 <span className="row-center font-bold text-sm">
-                  <TrendingUp size={16} color="var(--accent-primary)" /> Próxima vez
+                  <TrendingUp size={16} color="var(--accent-primary)" /> {ej.nextTime}
                 </span>
                 <span
                   className={`badge ${
@@ -383,7 +398,7 @@ export function EjerciciosScreen({ store }: EjerciciosScreenProps) {
                   }`}
                 >
                   {selectedSuggestion.recommendedWeightKg !== null
-                    ? formatWeight(selectedSuggestion.recommendedWeightKg)
+                    ? fw(selectedSuggestion.recommendedWeightKg)
                     : selectedSuggestion.recommendedReps}
                 </span>
               </div>
@@ -403,12 +418,12 @@ export function EjerciciosScreen({ store }: EjerciciosScreenProps) {
                 }}
               >
                 <div className="row-center font-bold text-sm" style={{ color: 'var(--danger)' }}>
-                  <AlertTriangle size={16} /> Molestia o dolor registrado ({painEvents.length})
+                  <AlertTriangle size={16} /> {ej.painTitle(painEvents.length)}
                 </div>
                 <div className="stack-xs" style={{ marginTop: 6 }}>
                   {painEvents.map((ev) => (
                     <div key={ev.set.id} className="text-xs">
-                      <strong>{formatDateShort(ev.date)}</strong> · {formatWeight(ev.set.weightKg)}
+                      <strong>{formatDateShort(ev.date)}</strong> · {fw(ev.set.weightKg)}
                       {ev.set.note ? ` — ${ev.set.note}` : ''}
                     </div>
                   ))}
@@ -421,7 +436,7 @@ export function EjerciciosScreen({ store }: EjerciciosScreenProps) {
               <div className="stack-xs">
                 <div className="row-between">
                   <span className="section-label" style={{ margin: 0 }}>
-                    Evolución
+                    {ej.trend}
                   </span>
                   <div className="row-center">
                     {(['weight', '1rm', 'reps'] as const).map((m) => (
@@ -432,7 +447,7 @@ export function EjerciciosScreen({ store }: EjerciciosScreenProps) {
                         style={{ minHeight: 30, padding: '4px 10px', fontSize: 12 }}
                         onClick={() => setChartMetric(m)}
                       >
-                        {m === 'weight' ? 'Peso' : m === '1rm' ? '1RM' : 'Reps'}
+                        {m === 'weight' ? ej.chartWeight : m === '1rm' ? ej.chart1rm : ej.chartReps}
                       </button>
                     ))}
                   </div>
@@ -441,6 +456,7 @@ export function EjerciciosScreen({ store }: EjerciciosScreenProps) {
                   points={chartPoints}
                   unit={chartMetric === 'reps' ? '' : 'kg'}
                   accentColor={chartMetric === '1rm' ? '#818cf8' : '#38bdf8'}
+                  emptyText={t.common.noChartData}
                 />
               </div>
             )}
@@ -448,7 +464,7 @@ export function EjerciciosScreen({ store }: EjerciciosScreenProps) {
             {/* Reemplazos equivalentes */}
             {selectedEx.replacementIds.length > 0 && (
               <div>
-                <div className="section-label">Si la máquina está ocupada</div>
+                <div className="section-label">{ej.ifBusy}</div>
                 <div className="chip-row">
                   {selectedEx.replacementIds.map((rid) => {
                     const alt = exMap.get(rid);
@@ -470,100 +486,125 @@ export function EjerciciosScreen({ store }: EjerciciosScreenProps) {
 
             {/* Historial completo */}
             <div className="stack-xs">
-              <div className="section-label">Historial ({selectedHistory.length} sesiones)</div>
+              <div className="section-label">{ej.history(selectedHistory.length)}</div>
               {selectedHistory.length === 0 && (
-                <p className="text-xs text-muted">Aún no registraste series de este ejercicio.</p>
+                <p className="text-xs text-muted">{ej.noHistory}</p>
               )}
 
-              {selectedHistory.map(({ session, sets }) => (
-                <div key={session.id} className="glass-soft stack-xs" style={{ padding: '11px 12px' }}>
-                  <div className="row-between">
-                    <span className="font-bold text-sm">{formatDateShort(session.date)}</span>
-                    <span className="text-xs text-muted">{session.routineDayName}</span>
-                  </div>
-                  {sets.map((s) => {
-                    const rirLabel = RIR_OPTIONS.find((r) => r.value === s.rir)?.shortLabel;
-                    const isEditingThis = confirmingSet?.setId === s.id;
-                    const isTime = selectedEx.measureType === 'time';
-                    return (
-                      <div key={s.id} className="stack-xs">
-                        <div className="row-between text-xs">
-                          <span className="tabular">
-                            <strong>S{s.setNumber}:</strong>{' '}
-                            {isTime
-                              ? `${s.durationSec ?? '?'} s`
-                              : `${formatWeight(s.weightKg)} × ${s.reps ?? '?'}`}
-                            {rirLabel ? ` · ${rirLabel}` : ''}
+              {selectedHistory.map(({ session, sets }) => {
+                const rating = getExerciseRatingInSession(session, selectedEx.id);
+                return (
+                  <div key={session.id} className="glass-soft stack-xs" style={{ padding: '11px 12px' }}>
+                    <div className="row-between">
+                      <span className="font-bold text-sm">{formatDateShort(session.date)}</span>
+                      <span className="text-xs text-muted">{session.routineDayName}</span>
+                    </div>
+                    {rating && (
+                      <div className="chip-row">
+                        {typeof rating.effort === 'number' && (
+                          <span className="solid-metric-pill text-xs" title={t.effort[rating.effort]}>
+                            {t.common.effortOutOf10(rating.effort)}
                           </span>
-                          <div className="row-center">
-                            {s.fatigue === 'pain' && (
-                              <span className="badge badge-danger">Dolor</span>
-                            )}
-                            {s.toConfirm && (
-                              <button
-                                type="button"
-                                className="badge badge-warning"
-                                onClick={() =>
-                                  setConfirmingSet({
-                                    sessionId: session.id,
-                                    setId: s.id,
-                                    weight: s.weightKg !== null ? String(s.weightKg) : '',
-                                    repsOrTime: isTime
-                                      ? s.durationSec !== null
-                                        ? String(s.durationSec)
-                                        : ''
-                                      : s.reps !== null
-                                        ? String(s.reps)
-                                        : '',
-                                    isTime,
-                                  })
-                                }
-                              >
-                                Confirmar
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                        {s.note && <div className="text-xs text-muted">“{s.note}”</div>}
-                        {s.toConfirm && s.toConfirmReason && !isEditingThis && (
-                          <div className="text-xs" style={{ color: 'var(--warning)' }}>
-                            Pendiente: {s.toConfirmReason}
-                          </div>
                         )}
-                        {isEditingThis && confirmingSet && (
-                          <div className="grid-3" style={{ marginTop: 4 }}>
-                            <input
-                              inputMode="decimal"
-                              className="input"
-                              placeholder="Peso kg"
-                              value={confirmingSet.weight}
-                              onChange={(e) =>
-                                setConfirmingSet({ ...confirmingSet, weight: e.target.value })
-                              }
-                            />
-                            <input
-                              inputMode="decimal"
-                              className="input"
-                              placeholder={confirmingSet.isTime ? 'Segundos' : 'Reps'}
-                              value={confirmingSet.repsOrTime}
-                              onChange={(e) =>
-                                setConfirmingSet({ ...confirmingSet, repsOrTime: e.target.value })
-                              }
-                            />
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-primary"
-                              onClick={handleSaveConfirmSet}
-                            >
-                              <Check size={15} /> OK
-                            </button>
-                          </div>
+                        {rating.enjoyment && (
+                          <span
+                            className={`badge ${
+                              rating.enjoyment === 'liked'
+                                ? 'badge-success'
+                                : rating.enjoyment === 'disliked'
+                                  ? 'badge-danger'
+                                  : 'badge-muted'
+                            }`}
+                          >
+                            {t.enjoyment[rating.enjoyment]}
+                          </span>
                         )}
                       </div>
-                    );
-                  })}
-                </div>
-              ))}
+                    )}
+                    {sets.map((s) => {
+                      const rirLabel = s.rir ? t.rir[s.rir]?.short : undefined;
+                      const isEditingThis = confirmingSet?.setId === s.id;
+                      const isTime = selectedEx.measureType === 'time';
+                      return (
+                        <div key={s.id} className="stack-xs">
+                          <div className="row-between text-xs">
+                            <span className="tabular">
+                              <strong>S{s.setNumber}:</strong>{' '}
+                              {isTime
+                                ? `${s.durationSec ?? '?'} s`
+                                : `${fw(s.weightKg)} × ${s.reps ?? '?'}`}
+                              {rirLabel ? ` · ${rirLabel}` : ''}
+                            </span>
+                            <div className="row-center">
+                              {s.fatigue === 'pain' && (
+                                <span className="badge badge-danger">{ej.pain}</span>
+                              )}
+                              {s.toConfirm && (
+                                <button
+                                  type="button"
+                                  className="badge badge-warning"
+                                  onClick={() =>
+                                    setConfirmingSet({
+                                      sessionId: session.id,
+                                      setId: s.id,
+                                      weight: s.weightKg !== null ? String(s.weightKg) : '',
+                                      repsOrTime: isTime
+                                        ? s.durationSec !== null
+                                          ? String(s.durationSec)
+                                          : ''
+                                        : s.reps !== null
+                                          ? String(s.reps)
+                                          : '',
+                                      isTime,
+                                    })
+                                  }
+                                >
+                                  {t.common.confirm}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                          {s.note && <div className="text-xs text-muted">“{s.note}”</div>}
+                          {s.toConfirm && s.toConfirmReason && !isEditingThis && (
+                            <div className="text-xs" style={{ color: 'var(--warning)' }}>
+                              {ej.pending(s.toConfirmReason)}
+                            </div>
+                          )}
+                          {isEditingThis && confirmingSet && (
+                            <div className="grid-3" style={{ marginTop: 4 }}>
+                              <input
+                                inputMode="decimal"
+                                className="input"
+                                placeholder={t.common.weightKgPlaceholder}
+                                value={confirmingSet.weight}
+                                onChange={(e) =>
+                                  setConfirmingSet({ ...confirmingSet, weight: e.target.value })
+                                }
+                              />
+                              <input
+                                inputMode="decimal"
+                                className="input"
+                                placeholder={confirmingSet.isTime ? t.common.seconds : t.common.reps}
+                                value={confirmingSet.repsOrTime}
+                                onChange={(e) =>
+                                  setConfirmingSet({ ...confirmingSet, repsOrTime: e.target.value })
+                                }
+                              />
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-primary"
+                                onClick={handleSaveConfirmSet}
+                              >
+                                <Check size={15} /> {t.common.ok}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}
@@ -571,31 +612,38 @@ export function EjerciciosScreen({ store }: EjerciciosScreenProps) {
 
       {/* SHEET: NUEVO EJERCICIO */}
       <BottomSheet
+        closeLabel={t.common.close}
         open={showNewSheet}
-        title="Nuevo ejercicio"
+        title={ej.newTitle}
         onClose={() => setShowNewSheet(false)}
       >
         <div className="stack-sm">
           <div className="stack-xs">
-            <label className="section-label">Nombre</label>
+            <label className="section-label" htmlFor="new-exercise-name">
+              {t.common.name}
+            </label>
             <input
+              id="new-exercise-name"
               className="input"
-              placeholder="Ej. Remo en polea baja"
+              placeholder={ej.namePlaceholder}
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
             />
           </div>
 
           <div className="stack-xs">
-            <label className="section-label">Músculo principal</label>
+            <label className="section-label" htmlFor="new-exercise-muscle">
+              {ej.primaryMuscle}
+            </label>
             <select
+              id="new-exercise-muscle"
               className="select"
               value={newMuscle}
               onChange={(e) => setNewMuscle(e.target.value as MuscleGroup)}
             >
-              {(Object.keys(MUSCLE_LABELS) as MuscleGroup[]).map((m) => (
+              {(Object.keys(t.muscles) as MuscleGroup[]).map((m) => (
                 <option key={m} value={m}>
-                  {MUSCLE_LABELS[m]}
+                  {t.muscles[m]}
                 </option>
               ))}
             </select>
@@ -603,13 +651,16 @@ export function EjerciciosScreen({ store }: EjerciciosScreenProps) {
 
           <div className="grid-2">
             <div className="stack-xs">
-              <label className="section-label">Equipo</label>
+              <label className="section-label" htmlFor="new-exercise-equipment">
+                {ej.equipmentLabel}
+              </label>
               <select
+                id="new-exercise-equipment"
                 className="select"
                 value={newEquip}
                 onChange={(e) => setNewEquip(e.target.value as EquipmentType)}
               >
-                {Object.entries(EQUIPMENT_LABELS).map(([k, v]) => (
+                {Object.entries(t.equipment).map(([k, v]) => (
                   <option key={k} value={k}>
                     {v}
                   </option>
@@ -617,15 +668,18 @@ export function EjerciciosScreen({ store }: EjerciciosScreenProps) {
               </select>
             </div>
             <div className="stack-xs">
-              <label className="section-label">Medida</label>
+              <label className="section-label" htmlFor="new-exercise-measure">
+                {ej.measureLabel}
+              </label>
               <select
+                id="new-exercise-measure"
                 className="select"
                 value={newMeasure}
                 onChange={(e) => setNewMeasure(e.target.value as MeasureType)}
               >
-                <option value="reps">Repeticiones</option>
-                <option value="reps_per_side">Reps por lado</option>
-                <option value="time">Tiempo (seg)</option>
+                <option value="reps">{t.measureTypes.reps}</option>
+                <option value="reps_per_side">{t.measureTypes.reps_per_side}</option>
+                <option value="time">{ej.measureTimeOption}</option>
               </select>
             </div>
           </div>
@@ -636,7 +690,7 @@ export function EjerciciosScreen({ store }: EjerciciosScreenProps) {
             disabled={!newName.trim()}
             onClick={handleCreateExercise}
           >
-            Guardar en catálogo
+            {ej.saveToCatalog}
           </button>
         </div>
       </BottomSheet>

@@ -10,6 +10,7 @@ import type {
   BodyMeasurement,
   DailyProteinLog,
   Exercise,
+  ReferenceData,
   Routine,
   Session,
   UserProfile,
@@ -46,10 +47,11 @@ const proteinLogsJson = privateOr<unknown>('proteinLogs', demoProteinLogsJson);
  *  el store fusiona lo nuevo con lo que el usuario ya tiene guardado en su navegador. */
 export const SEED_VERSION = 2;
 
-export const ANTHROPOMETRY_2023 = referenceJson.anthropometry2023;
-export const NUTRITION_2023 = referenceJson.nutrition2023;
-export const MEASUREMENT_PROTOCOL = referenceJson.measurementProtocol;
-export const PERIMETER_REFERENCES = referenceJson.perimeterReferences;
+export const MEASUREMENT_PROTOCOL = demoReferenceJson.measurementProtocol;
+export const DEMO_REFERENCE: ReferenceData = { ...(demoReferenceJson as unknown as ReferenceData), isDemo: true };
+const SEED_REFERENCE: ReferenceData = HAS_PRIVATE_DATA
+  ? { ...(referenceJson as unknown as ReferenceData), isDemo: false }
+  : DEMO_REFERENCE;
 
 export const SEED_EXERCISES = exercisesJson as unknown as Exercise[];
 export const SEED_ROUTINES = routinesJson as unknown as Routine[];
@@ -59,6 +61,7 @@ export const SEED_MEASUREMENTS = measurementsJson as unknown as BodyMeasurement[
 export const INITIAL_APP_STATE: AppState = {
   version: SEED_VERSION,
   profile: profileJson as unknown as UserProfile,
+  reference: SEED_REFERENCE,
   exercises: SEED_EXERCISES,
   routines: SEED_ROUTINES,
   activeRoutineId: 'rutina-propuesta',

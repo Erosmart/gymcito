@@ -1,16 +1,32 @@
 {
   // Configuración de AWS Amplify Gen 3 (`aws amplifygen3`). Se versiona con el código.
-  // El nombre es el que aparece en la URL: https://<name>.amplify.app. No se puede renombrar
-  // después de crear la app, así que cambialo acá ANTES del primer `aws amplifygen3 create`.
+  // Variables y secretos NO van acá: `aws amplifygen3 var set NOMBRE valor [--secret]`.
   "name": "gymcito",
+  "env": {
+    "production": {},
+    "preview": {}
+  },
   "deploy": {
     "install": "npm ci",
-    "build": "npm run build",
-    "output_directory": "dist"
+    // El adaptador de Node corre `npm run build` (Vite a dist/) y empaqueta server/index.mjs:
+    // /api/* va al servidor (token del coach de voz) y el resto se sirve desde dist/.
+    "build": "npx @aws-amplifygen3/adapter-nodejs build --entrypoint server/index.mjs --route /api --static-dir dist",
+    "output_directory": ".amplify"
   },
   // App de una sola página: cualquier ruta sin extensión devuelve index.html.
-  "spa_fallback": "/index.html"
-  // Cuando se agregue el backend (`aws amplifygen3 local backend add`) el CLI escribe acá el
-  // bloque "backend" y puede borrar "spa_fallback": hay que volver a ponerlo.
-  // Variables y secretos NO van en este archivo: `aws amplifygen3 var set NOMBRE valor [--secret]`.
+  "spa_fallback": "/index.html",
+  // Postgres administrado + login. Las tablas están en migrations/ (con seguridad por fila).
+  "backend": {
+    "auth": {
+      "appName": "Gymcito",
+      "emailAndPassword": {
+        "enabled": true,
+        "minPasswordLength": 8
+      },
+      "trustedOrigins": ["http://localhost:5173"]
+      // Login con Google: crear el cliente OAuth en Google Cloud y agregar acá
+      // "socialProviders": { "google": { "clientId": "...", "clientSecret": "${env:GOOGLE_CLIENT_SECRET}" } }
+      // (ver docs/03-BACKEND-AMPLIFY.md, sección "Login con Google").
+    }
+  }
 }

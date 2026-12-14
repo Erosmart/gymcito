@@ -6,3 +6,8 @@ Plan app gimnasio.md
 docs
 .claude
 private
+.env
+.env.*
+*.local
+.secrets
+scripts/import-private-data.mjs

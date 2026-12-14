@@ -1,4 +1,6 @@
+import { APP_COPY } from '../i18n/appCopy';
 import type {
+  AppLanguage,
   BodyMeasurement,
   Exercise,
   ExerciseRecord,
@@ -9,6 +11,7 @@ import type {
   RirOption,
   Routine,
   Session,
+  SessionBlock,
 } from '../types/gym';
 
 export const MUSCLE_LABELS: Record<MuscleGroup, string> = {
@@ -89,10 +92,21 @@ export function estimate1RM(weightKg: number | null, reps: number | null): numbe
   return Math.round(est * 10) / 10;
 }
 
-export function formatWeight(w: number | null): string {
+/** Número con separador decimal según idioma (coma en español, punto en inglés). */
+export function formatNumber(
+  v: number | null | undefined,
+  language: AppLanguage = 'es',
+  digits = 1
+): string {
+  if (v === null || v === undefined || Number.isNaN(v)) return '—';
+  const fixed = v.toFixed(digits);
+  return language === 'es' ? fixed.replace('.', ',') : fixed;
+}
+
+export function formatWeight(w: number | null, language: AppLanguage = 'es'): string {
   if (w === null || Number.isNaN(w)) return '—';
-  if (w === 0) return 'Corporal';
-  return `${Number.isInteger(w) ? w : w.toFixed(1).replace('.', ',')} kg`;
+  if (w === 0) return APP_COPY[language].common.bodyweight;
+  return `${Number.isInteger(w) ? w : formatNumber(w, language)} kg`;
 }
 
 export function formatDateShort(isoDate: string): string {
@@ -101,11 +115,11 @@ export function formatDateShort(isoDate: string): string {
   return `${Number(parts[2])}/${Number(parts[1])}/${parts[0].slice(2)}`;
 }
 
-export function formatDateLong(isoDate: string): string {
+export function formatDateLong(isoDate: string, language: AppLanguage = 'es'): string {
   const parts = isoDate.split('-');
   if (parts.length !== 3) return isoDate;
   const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
-  return d.toLocaleDateString('es-AR', {
+  return d.toLocaleDateString(language === 'es' ? 'es-AR' : 'en-US', {
     weekday: 'short',
     day: 'numeric',
     month: 'short',
@@ -209,22 +223,62 @@ export function computeExerciseRecords(sessions: Session[]): Record<string, Exer
   return map;
 }
 
+/**
+ * Próximo peso con mancuernas: los juegos reales van de 2,5 en 2,5 kg (2,5 · 5 · 7,5 · 10...),
+ * así que se sube un escalón de 2,5 y se redondea a ese múltiplo.
+ */
+export function nextDumbbellWeight(current: number): number {
+  const next = Math.round((current + 2.5) / 2.5) * 2.5;
+  return next > current ? next : current + 2.5;
+}
+
+/** Calificación (esfuerzo 1–10 y gusto) del bloque donde se hizo un ejercicio en una sesión. */
+export function getExerciseRatingInSession(
+  session: Session,
+  exerciseId: string
+): Pick<SessionBlock, 'effort' | 'enjoyment'> | null {
+  const rated = session.blocks.filter(
+    (b) =>
+      b.exerciseIds.includes(exerciseId) &&
+      ((b.effort !== null && b.effort !== undefined) || Boolean(b.enjoyment))
+  );
+  const last = rated[rated.length - 1];
+  return last ? { effort: last.effort ?? null, enjoyment: last.enjoyment ?? null } : null;
+}
+
+/** Promedio de la escala de esfuerzo de los bloques calificados de una sesión (null si no hay). */
+export function getSessionAverageEffort(session: Session): number | null {
+  const efforts = session.blocks
+    .map((b) => b.effort)
+    .filter((e): e is number => typeof e === 'number' && e >= 1 && e <= 10);
+  if (efforts.length === 0) return null;
+  return Math.round((efforts.reduce((a, e) => a + e, 0) / efforts.length) * 10) / 10;
+}
+
+/** Meta diaria de proteína recomendada: 1,6 a 2,2 g por kg de peso corporal. */
+export function computeProteinRange(weightKg: number): { min: number; max: number } {
+  return { min: Math.round(weightKg * 1.6), max: Math.round(weightKg * 2.2) };
+}
+
 export function computeExerciseSuggestion(
   exercise: Exercise,
   sessions: Session[],
-  excludeSessionId?: string
+  excludeSessionId?: string,
+  language: AppLanguage = 'es'
 ): ExerciseSuggestion {
+  const t = APP_COPY[language].suggestion;
+  const fw = (w: number | null) => formatWeight(w, language);
   const last = getLastExercisePerformance(exercise.id, sessions, excludeSessionId);
   if (!last || last.sets.length === 0) {
     const repLabel =
       exercise.measureType === 'time'
         ? `${exercise.defaultTimeSec ?? 30} s`
-        : `${exercise.defaultRepMin ?? 8}–${exercise.defaultRepMax ?? 12} reps`;
+        : t.repRange(exercise.defaultRepMin ?? 8, exercise.defaultRepMax ?? 12);
     return {
       exerciseId: exercise.id,
       recommendedWeightKg: null,
       recommendedReps: repLabel,
-      reason: 'Sin registros previos. Empezá con un peso que te deje 2 reps en reserva.',
+      reason: t.noHistory,
       action: 'start',
     };
   }
@@ -241,7 +295,7 @@ export function computeExerciseSuggestion(
       exerciseId: exercise.id,
       recommendedWeightKg: topWeight > 0 ? topWeight : null,
       recommendedReps: `${Math.max(maxSec + 5, exercise.defaultTimeSec ?? 30)} s`,
-      reason: `Última vez hiciste hasta ${maxSec} s. Buscá sumar 5 s manteniendo técnica.`,
+      reason: t.time(maxSec),
       action: 'maintain',
     };
   }
@@ -251,11 +305,8 @@ export function computeExerciseSuggestion(
     return {
       exerciseId: exercise.id,
       recommendedWeightKg: 0,
-      recommendedReps: maxReps < 5 ? 'Asistidas o negativas (3×6–8)' : `${maxReps + 1} reps`,
-      reason:
-        maxReps < 5
-          ? `Último registro: ${maxReps} reps. Sumá jalón al pecho y dominadas negativas para progresar.`
-          : `Último máximo: ${maxReps} reps. Intentá sumar 1 rep más en la primera serie.`,
+      recommendedReps: maxReps < 5 ? t.bodyweightAssisted : t.reps(maxReps + 1),
+      reason: maxReps < 5 ? t.bodyweightLow(maxReps) : t.bodyweightNext(maxReps),
       action: 'maintain',
     };
   }
@@ -266,10 +317,11 @@ export function computeExerciseSuggestion(
     (s) => s.rir === 'fail' || (s.reps !== null && s.reps < Math.max(4, targetMin - 3))
   );
 
-  // Incremento inteligente según equipo y peso actual
+  // Incremento inteligente según equipo y peso actual.
+  // Mancuernas: siempre 2,5 kg (con 1,5 kg salían pesos que no existen, ej. 7,5 → 9).
   let step = 2.5;
   if (exercise.equipment === 'mancuernas') {
-    step = topWeight < 10 ? 1.5 : 2.5;
+    step = 2.5;
   } else if (exercise.equipment === 'maquina' && topWeight >= 70) {
     step = 10;
   } else if (topWeight >= 60) {
@@ -282,8 +334,8 @@ export function computeExerciseSuggestion(
     return {
       exerciseId: exercise.id,
       recommendedWeightKg: topWeight,
-      recommendedReps: `${targetMin}–${targetMax} reps`,
-      reason: 'Hubo molestia/dolor en la última sesión. Mantené o bajá un punto y controlá técnica.',
+      recommendedReps: t.repRange(targetMin, targetMax),
+      reason: t.pain,
       action: 'maintain',
     };
   }
@@ -297,8 +349,8 @@ export function computeExerciseSuggestion(
     return {
       exerciseId: exercise.id,
       recommendedWeightKg: safeWeight,
-      recommendedReps: `Todas las series a ${targetMax} reps`,
-      reason: `${formatWeight(topWeight)} todavía quedó pesado. Consolidá ${formatWeight(safeWeight)} hasta completar todas las series.`,
+      recommendedReps: t.allSetsAt(targetMax),
+      reason: t.failedTop(fw(topWeight), fw(safeWeight)),
       action: 'maintain',
     };
   }
@@ -311,13 +363,37 @@ export function computeExerciseSuggestion(
       (s) => s.reps !== null && s.reps >= targetMax && s.rir !== 'fail' && !s.toConfirm
     );
 
+  const nextWeight =
+    exercise.equipment === 'mancuernas'
+      ? nextDumbbellWeight(topWeight)
+      : Math.round((topWeight + step) * 2) / 2;
+
   if (allHitTarget) {
-    const nextWeight = Math.round((topWeight + step) * 2) / 2;
     return {
       exerciseId: exercise.id,
       recommendedWeightKg: nextWeight,
-      recommendedReps: `${targetMin}–${targetMax} reps`,
-      reason: `Completaste las ${sets.length} series al tope (${targetMax} reps) con ${formatWeight(topWeight)}. Listo para subir.`,
+      recommendedReps: t.repRange(targetMin, targetMax),
+      reason: t.allHitTarget(sets.length, targetMax, fw(topWeight)),
+      action: 'increase',
+    };
+  }
+
+  // Escala de esfuerzo: si el bloque se sintió liviano (5 o menos) y se completaron todas las
+  // repeticiones planificadas, subir aunque no se haya llegado al tope del rango.
+  const lastRating = getExerciseRatingInSession(last.session, exercise.id);
+  const lastEffort = lastRating?.effort ?? null;
+  const allRepsDone =
+    sets.length >= 2 &&
+    topWeight > 0 &&
+    sets.every(
+      (s) => s.reps !== null && s.reps >= targetMin && s.rir !== 'fail' && !s.toConfirm
+    );
+  if (lastEffort !== null && lastEffort <= 5 && allRepsDone) {
+    return {
+      exerciseId: exercise.id,
+      recommendedWeightKg: nextWeight,
+      recommendedReps: t.repRange(targetMin, targetMax),
+      reason: t.lowEffort(lastEffort, fw(topWeight)),
       action: 'increase',
     };
   }
@@ -331,8 +407,8 @@ export function computeExerciseSuggestion(
     return {
       exerciseId: exercise.id,
       recommendedWeightKg: topWeight,
-      recommendedReps: `${sets.length}×${targetMax} desde la serie 1`,
-      reason: `Ya llegaste bien con ${formatWeight(topWeight)}. Arrancá directo con ${formatWeight(topWeight)} en todas las series.`,
+      recommendedReps: t.ladderReps(sets.length, targetMax),
+      reason: t.ladder(fw(topWeight)),
       action: 'maintain',
     };
   }
@@ -340,8 +416,8 @@ export function computeExerciseSuggestion(
   return {
     exerciseId: exercise.id,
     recommendedWeightKg: topWeight,
-    recommendedReps: `${targetMin}–${targetMax} reps`,
-    reason: `Mantené ${formatWeight(topWeight)} hasta completar todas las series al tope (${targetMax} reps).`,
+    recommendedReps: t.repRange(targetMin, targetMax),
+    reason: t.maintain(fw(topWeight), targetMax),
     action: 'maintain',
   };
 }
@@ -500,17 +576,20 @@ export function getExerciseCriteriaWarning(
   exercise: Exercise,
   session: Session,
   allExercises: Exercise[],
-  preferSplitUpperLower: boolean
+  preferSplitUpperLower: boolean,
+  language: AppLanguage = 'es'
 ): string | null {
+  const t = APP_COPY[language].suggestion;
+  const muscleName = APP_COPY[language].muscles[exercise.primaryMuscle].toLowerCase();
   // 1. Aviso si mezcla tren superior e inferior cuando la preferencia es no mezclar
   if (preferSplitUpperLower && session.splitGroup !== 'full') {
     const isUpper = UPPER_MUSCLES.includes(exercise.primaryMuscle);
     const isLower = LOWER_MUSCLES.includes(exercise.primaryMuscle);
     if (session.splitGroup === 'upper' && isLower) {
-      return `${exercise.name} trabaja ${MUSCLE_LABELS[exercise.primaryMuscle].toLowerCase()} (tren inferior) y hoy estás haciendo tren superior.`;
+      return t.warnLowerOnUpperDay(exercise.name, muscleName);
     }
     if (session.splitGroup === 'lower' && isUpper) {
-      return `${exercise.name} trabaja ${MUSCLE_LABELS[exercise.primaryMuscle].toLowerCase()} (tren superior) y hoy estás haciendo tren inferior.`;
+      return t.warnUpperOnLowerDay(exercise.name, muscleName);
     }
   }
 
@@ -519,7 +598,7 @@ export function getExerciseCriteriaWarning(
     b.sets.some((s) => s.exerciseId === exercise.id)
   );
   if (alreadyDone) {
-    return `Ya cargaste series de ${exercise.name} en esta sesión.`;
+    return t.warnAlreadyDone(exercise.name);
   }
 
   // 3. Aviso si ya acumulaste mucho volumen para el mismo músculo en esta sesión
@@ -527,7 +606,7 @@ export function getExerciseCriteriaWarning(
   const currentMuscleSets = muscleCounts[exercise.primaryMuscle] ?? 0;
   const limit = exercise.primaryMuscle === 'biceps' || exercise.primaryMuscle === 'triceps' ? 8 : 10;
   if (currentMuscleSets >= limit) {
-    return `Ya llevás ${currentMuscleSets} series de ${MUSCLE_LABELS[exercise.primaryMuscle].toLowerCase()} hoy. Sumar otro ejercicio puede pasarse de volumen útil.`;
+    return t.warnHighVolume(currentMuscleSets, muscleName);
   }
 
   return null;

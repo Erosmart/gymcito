@@ -12,6 +12,10 @@ interface MiniChartProps {
   accentColor?: string;
   referenceValue?: number;
   referenceLabel?: string;
+  /** Texto cuando no hay puntos (traducido por la pantalla). */
+  emptyText?: string;
+  /** Descripción accesible del gráfico. */
+  ariaLabel?: string;
 }
 
 export function MiniChart({
@@ -21,13 +25,15 @@ export function MiniChart({
   accentColor = '#38bdf8',
   referenceValue,
   referenceLabel,
+  emptyText = 'Sin datos suficientes para graficar todavía.',
+  ariaLabel,
 }: MiniChartProps) {
   const gradId = useId();
 
   if (points.length === 0) {
     return (
       <div className="glass-soft" style={{ padding: 16, textAlign: 'center', color: 'var(--text-muted)' }}>
-        Sin datos suficientes para graficar todavía.
+        {emptyText}
       </div>
     );
   }
@@ -63,7 +69,12 @@ export function MiniChart({
 
   return (
     <div style={{ width: '100%' }}>
-      <svg viewBox={`0 0 ${width} ${height}`} style={{ width: '100%', height: 'auto', display: 'block' }}>
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        style={{ width: '100%', height: 'auto', display: 'block' }}
+        role={ariaLabel ? 'img' : undefined}
+        aria-label={ariaLabel}
+      >
         <defs>
           <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor={accentColor} stopOpacity="0.32" />

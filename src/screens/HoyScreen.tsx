@@ -25,8 +25,10 @@ import {
 import { BottomSheet } from '../components/BottomSheet';
 import { useRestTimer } from '../hooks/useRestTimer';
 import { useWakeLock } from '../hooks/useWakeLock';
+import { APP_COPY, detectLanguage } from '../i18n/appCopy';
 import type { GymStore } from '../store/useGymStore';
 import type {
+  AppLanguage,
   BlockMode,
   Enjoyment,
   Exercise,
@@ -42,18 +44,18 @@ import type {
 } from '../types/gym';
 import {
   FATIGUE_OPTIONS,
-  MUSCLE_LABELS,
-  EFFORT_LABELS,
   RIR_OPTIONS,
   computeExerciseRecords,
   computeExerciseSuggestion,
   estimate1RM,
   formatDateShort,
+  formatNumber,
   formatSeconds,
   formatTimeHM,
   formatWeight,
   getExerciseCriteriaWarning,
   getLastExercisePerformance,
+  getSessionAverageEffort,
   getSessionSetsByMuscle,
   getTodayISO,
   uid,
@@ -63,6 +65,7 @@ interface HoyScreenProps {
   store: GymStore;
   preselectedDayId?: string | null;
   onClearPreselectedDay?: () => void;
+  language?: AppLanguage;
 }
 
 type GuideStep =
@@ -117,8 +120,17 @@ function savePersistedDraft(payload: PersistedDraftState | null) {
   }
 }
 
-export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: HoyScreenProps) {
+export function HoyScreen({
+  store,
+  preselectedDayId,
+  onClearPreselectedDay,
+  language,
+}: HoyScreenProps) {
   const { state, activeRoutine, activeSession } = store;
+  const lang = language ?? detectLanguage(state.profile.language);
+  const t = APP_COPY[lang];
+  const h = t.hoy;
+  const fw = (w: number | null) => formatWeight(w, lang);
   const wakeLocked = useWakeLock(Boolean(activeSession));
   const restTimer = useRestTimer();
 
@@ -352,11 +364,11 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
         if (!q) return true;
         return (
           e.name.toLowerCase().includes(q) ||
-          MUSCLE_LABELS[e.primaryMuscle].toLowerCase().includes(q)
+          t.muscles[e.primaryMuscle].toLowerCase().includes(q)
         );
       })
       .sort((a, b) => (exerciseUsageCount.get(b.id) ?? 0) - (exerciseUsageCount.get(a.id) ?? 0));
-  }, [state.exercises, searchQuery, exerciseUsageCount]);
+  }, [state.exercises, searchQuery, exerciseUsageCount, t]);
 
   // Circuit candidate list: today's exercises first, then searchable full catalog
   const circuitCandidates = useMemo(() => {
@@ -368,7 +380,7 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
         if (!q) return true;
         return (
           e.name.toLowerCase().includes(q) ||
-          MUSCLE_LABELS[e.primaryMuscle].toLowerCase().includes(q)
+          t.muscles[e.primaryMuscle].toLowerCase().includes(q)
         );
       })
       .sort((a, b) => {
@@ -377,7 +389,7 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
         if (aToday !== bToday) return bToday - aToday;
         return (exerciseUsageCount.get(b.id) ?? 0) - (exerciseUsageCount.get(a.id) ?? 0);
       });
-  }, [state.exercises, pendingExercise, circuitSearch, activeRoutineDay, exerciseUsageCount]);
+  }, [state.exercises, pendingExercise, circuitSearch, activeRoutineDay, exerciseUsageCount, t]);
 
   // Preload defaults for an exercise whenever starting a set
   const preloadSetDefaults = (exercise: Exercise, prevSetInBlock?: LoggedSet) => {
@@ -395,7 +407,7 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
     }
 
     const last = getLastExercisePerformance(exercise.id, state.sessions, activeSession?.id);
-    const suggestion = computeExerciseSuggestion(exercise, state.sessions, activeSession?.id);
+    const suggestion = computeExerciseSuggestion(exercise, state.sessions, activeSession?.id, lang);
     const planned = plannedByExerciseId.get(exercise.id);
 
     if (suggestion.recommendedWeightKg !== null) {
@@ -424,28 +436,27 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
   // Start workout handler
   const handleStartWorkout = () => {
     if (selectedDayId === 'libre') {
+      const freeName = h.freeSessionName(t.split[freeSplit]);
       store.startSession({
-        routineDayName:
-          freeSplit === 'upper'
-            ? 'Sesión libre · Tren superior'
-            : freeSplit === 'lower'
-              ? 'Sesión libre · Tren inferior'
-              : 'Sesión libre · Full body',
+        routineDayName: freeName,
         splitGroup: freeSplit,
         ateBefore: preAteBefore,
         wheyTiming: preWheyBefore ? 'antes' : null,
+        intro: { text: h.introText(freeName), detail: h.introDetail },
       });
       return;
     }
 
     const day = activeRoutine?.days.find((d) => d.id === selectedDayId);
+    const dayName = day?.name ?? h.defaultDayName;
     store.startSession({
       routineId: activeRoutine?.id,
       routineDayId: day?.id,
-      routineDayName: day?.name ?? 'Sesión del día',
+      routineDayName: dayName,
       splitGroup: day?.splitGroup ?? 'full',
       ateBefore: preAteBefore,
       wheyTiming: preWheyBefore ? 'antes' : null,
+      intro: { text: h.introText(dayName), detail: h.introDetail },
     });
   };
 
@@ -462,7 +473,8 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
         exercise,
         activeSession,
         state.exercises,
-        state.profile.preferSplitUpperLower
+        state.profile.preferSplitUpperLower,
+        lang
       );
       if (warning) {
         setWarningText(warning);
@@ -500,21 +512,22 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
     store.addBlockToSession(activeSession.id, block);
     store.appendChatMessage(activeSession.id, {
       sender: 'user',
-      text: `${pendingExercise.name} · Individual · ${numSets} series`,
+      text: h.chatIndividual(pendingExercise.name, numSets),
     });
     const suggestion = computeExerciseSuggestion(
       pendingExercise,
       state.sessions,
-      activeSession.id
+      activeSession.id,
+      lang
     );
     store.appendChatMessage(activeSession.id, {
       sender: 'app',
-      text: `Vamos con ${pendingExercise.name}.`,
-      detail: `Objetivo: ${
-        suggestion.recommendedWeightKg !== null
-          ? `${formatWeight(suggestion.recommendedWeightKg)} · `
-          : ''
-      }${suggestion.recommendedReps}.`,
+      text: h.chatLetsGo(pendingExercise.name),
+      detail: h.chatTarget(
+        `${
+          suggestion.recommendedWeightKg !== null ? `${fw(suggestion.recommendedWeightKg)} · ` : ''
+        }${suggestion.recommendedReps}`
+      ),
     });
 
     setActiveDraft({
@@ -546,7 +559,7 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
     const names = circuitSelection.map((id) => exMap.get(id)?.name ?? id).join(' + ');
     store.appendChatMessage(activeSession.id, {
       sender: 'user',
-      text: `Circuito (${circuitRounds} vueltas): ${names}`,
+      text: h.chatCircuit(circuitRounds, names),
     });
     const firstEx = exMap.get(circuitSelection[0])!;
     setActiveDraft({
@@ -600,28 +613,33 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
             }
           : s
       );
-      const nextSug = computeExerciseSuggestion(ex, tempSessions);
+      const nextSug = computeExerciseSuggestion(ex, tempSessions, undefined, lang);
       const weightsSummary = exSets
         .map((s) =>
           ex.measureType === 'time'
             ? `${s.durationSec ?? '?'}s${s.toConfirm ? '*' : ''}`
-            : `${s.reps ?? '?'}×${formatWeight(s.weightKg)}${s.toConfirm ? '*' : ''}`
+            : `${s.reps ?? '?'}×${fw(s.weightKg)}${s.toConfirm ? '*' : ''}`
         )
         .join(' · ');
 
       lines.push(
-        `${ex.name}: ${exSets.length} series (${weightsSummary}). Próxima vez: ${
-          nextSug.recommendedWeightKg !== null ? `${formatWeight(nextSug.recommendedWeightKg)} · ` : ''
-        }${nextSug.recommendedReps}.`
+        h.chatBlockLine(
+          ex.name,
+          exSets.length,
+          weightsSummary,
+          `${
+            nextSug.recommendedWeightKg !== null ? `${fw(nextSug.recommendedWeightKg)} · ` : ''
+          }${nextSug.recommendedReps}`
+        )
       );
     }
 
     const hasPain = finalSets.some((s) => s.fatigue === 'pain');
     store.appendChatMessage(activeSession.id, {
       sender: 'app',
-      text: 'Bloque completado. Acá tenés el resumen y la sugerencia:',
+      text: h.chatBlockDone,
       detail: lines.join('\n'),
-      badge: hasPain ? 'Molestia registrada' : 'Listo para el siguiente',
+      badge: hasPain ? h.painLogged : h.readyNext,
       badgeTone: hasPain ? 'danger' : 'success',
     });
 
@@ -646,19 +664,12 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
         effort: ratingEffort,
         enjoyment: ratingEnjoyment,
       });
-      const enjoymentText =
-        ratingEnjoyment === 'liked'
-          ? 'me gustó'
-          : ratingEnjoyment === 'disliked'
-            ? 'no me gustó'
-            : ratingEnjoyment === 'neutral'
-              ? 'más o menos'
-              : null;
+      const enjoymentText = ratingEnjoyment ? t.enjoyment[ratingEnjoyment].toLowerCase() : null;
       store.appendChatMessage(activeSession.id, {
         sender: 'user',
         text: [
           ratingEffort !== null
-            ? `Esfuerzo ${ratingEffort}/10 (${EFFORT_LABELS[ratingEffort].toLowerCase()})`
+            ? h.ratingChat(ratingEffort, t.effort[ratingEffort].toLowerCase())
             : null,
           enjoymentText,
         ]
@@ -698,11 +709,11 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
 
     const confirmReason =
       confirmMode === 'missing_reps'
-        ? 'Repeticiones/tiempo sin anotar'
+        ? h.reasonMissingReps
         : confirmMode === 'missing_weight'
-          ? 'Peso sin anotar'
+          ? h.reasonMissingWeight
           : confirmMode === 'check_both'
-            ? 'Peso y reps a confirmar'
+            ? h.reasonCheckBoth
             : undefined;
 
     const newSet: LoggedSet = {
@@ -734,9 +745,9 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
       const est = estimate1RM(savedWeight, savedReps);
       if (prevRec) {
         if (savedWeight > prevRec.bestWeightKg) {
-          prMessage = `¡Nuevo récord de peso en ${currentExercise.name}! ${formatWeight(savedWeight)} × ${savedReps}`;
+          prMessage = h.prWeight(currentExercise.name, fw(savedWeight), savedReps);
         } else if (est > prevRec.best1RM + 0.4) {
-          prMessage = `¡Nuevo 1RM estimado en ${currentExercise.name}! ${est} kg`;
+          prMessage = h.pr1rm(currentExercise.name, est);
         }
       }
     }
@@ -748,13 +759,13 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
 
     store.appendSetToBlock(activeSession.id, activeDraft.blockId, newSet, isBlockDone);
 
-    const rirLabel = RIR_OPTIONS.find((r) => r.value === rir)?.label ?? '';
-    const fatLabel = FATIGUE_OPTIONS.find((f) => f.value === fatigue)?.label ?? '';
+    const rirLabel = t.rir[rir].label;
+    const fatLabel = t.fatigue[fatigue];
     const metricText =
       currentExercise.measureType === 'time'
-        ? `${savedTime ?? '?'} s${savedWeight ? ` · ${formatWeight(savedWeight)}` : ''}`
-        : `${formatWeight(savedWeight)} × ${savedReps ?? '?'}${
-            currentExercise.measureType === 'reps_per_side' ? ' c/lado' : ''
+        ? `${savedTime ?? '?'} s${savedWeight ? ` · ${fw(savedWeight)}` : ''}`
+        : `${fw(savedWeight)} × ${savedReps ?? '?'}${
+            currentExercise.measureType === 'reps_per_side' ? h.perSideShort : ''
           }`;
 
     store.appendChatMessage(activeSession.id, {
@@ -765,11 +776,11 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
       }`,
       badge:
         prMessage
-          ? 'NUEVO RÉCORD'
+          ? h.badgeRecord
           : fatigue === 'pain'
-            ? 'Molestia / dolor'
+            ? h.badgePain
             : asIncomplete
-              ? 'A confirmar'
+              ? t.common.toConfirm
               : undefined,
       badgeTone:
         prMessage
@@ -891,59 +902,88 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
   // Daily protein check for today
   const todayIso = getTodayISO();
   const todayProtein = state.proteinLogs.find((p) => p.date === todayIso);
+  const todayCreatine = (state.creatineLogs ?? []).find((c) => c.date === todayIso);
 
   // ==============================================================
   // RENDER: NO ACTIVE SESSION (START SCREEN)
   // ==============================================================
   if (!activeSession) {
     const lastSession = state.sessions[0];
+    const lastSessionEffort = lastSession ? getSessionAverageEffort(lastSession) : null;
     return (
       <div className="stack-md">
         <div className="screen-header">
           <div>
-            <h1 className="screen-title">Hoy</h1>
-            <p className="screen-subtitle">
-              Hola {state.profile.name} · listo para registrar tu sesión
-            </p>
+            <h1 className="screen-title">{h.title}</h1>
+            <p className="screen-subtitle">{h.greeting(state.profile.name.trim())}</p>
           </div>
-          <span className="badge badge-info">Local · Offline</span>
+          <span className="badge badge-info">{h.offlineBadge}</span>
         </div>
 
-        {/* Chequeo diario de proteína */}
-        <div className="glass-card-compact row-between">
-          <div>
-            <div className="font-bold text-sm">
-              Proteína hoy ({state.profile.proteinGoalMin}–{state.profile.proteinGoalMax} g)
+        {/* Chequeo diario de proteína y creatina */}
+        <div className="glass-card-compact stack-sm">
+          <div className="row-between">
+            <div>
+              <div className="font-bold text-sm">
+                {h.proteinToday(state.profile.proteinGoalMin, state.profile.proteinGoalMax)}
+              </div>
+              <div className="text-xs text-muted">{h.proteinHint}</div>
             </div>
-            <div className="text-xs text-muted">Todos los días, también descanso</div>
+            <div className="row-center">
+              <button
+                type="button"
+                className={`chip ${todayProtein?.reachedGoal === true ? 'tone-success' : ''}`}
+                aria-pressed={todayProtein?.reachedGoal === true}
+                onClick={() => store.toggleProteinForDate(todayIso, true)}
+              >
+                <Check size={14} /> {t.common.yes}
+              </button>
+              <button
+                type="button"
+                className={`chip ${todayProtein?.reachedGoal === false ? 'tone-warning' : ''}`}
+                aria-pressed={todayProtein?.reachedGoal === false}
+                onClick={() => store.toggleProteinForDate(todayIso, false)}
+              >
+                <X size={14} /> {t.common.no}
+              </button>
+            </div>
           </div>
-          <div className="row-center">
-            <button
-              type="button"
-              className={`chip ${todayProtein?.reachedGoal === true ? 'tone-success' : ''}`}
-              onClick={() => store.toggleProteinForDate(todayIso, true)}
-            >
-              <Check size={14} /> Sí
-            </button>
-            <button
-              type="button"
-              className={`chip ${todayProtein?.reachedGoal === false ? 'tone-warning' : ''}`}
-              onClick={() => store.toggleProteinForDate(todayIso, false)}
-            >
-              <X size={14} /> No
-            </button>
+          <div className="divider" />
+          <div className="row-between">
+            <div>
+              <div className="font-bold text-sm">{h.creatineToday}</div>
+              <div className="text-xs text-muted">{h.creatineHint}</div>
+            </div>
+            <div className="row-center">
+              <button
+                type="button"
+                className={`chip ${todayCreatine?.taken === true ? 'tone-success' : ''}`}
+                aria-pressed={todayCreatine?.taken === true}
+                onClick={() => store.toggleCreatineForDate(todayIso, true)}
+              >
+                <Check size={14} /> {t.common.yes}
+              </button>
+              <button
+                type="button"
+                className={`chip ${todayCreatine?.taken === false ? 'tone-warning' : ''}`}
+                aria-pressed={todayCreatine?.taken === false}
+                onClick={() => store.toggleCreatineForDate(todayIso, false)}
+              >
+                <X size={14} /> {t.common.no}
+              </button>
+            </div>
           </div>
         </div>
 
         {/* Selector de día para arrancar */}
         <div className="glass-card stack-md">
           <div>
-            <div className="section-label">Nueva sesión</div>
+            <div className="section-label">{h.newSession}</div>
             <div className="font-bold" style={{ fontSize: 17 }}>
               {activeRoutine?.name}
             </div>
             <div className="text-xs text-muted" style={{ marginTop: 2 }}>
-              Elegí el día de rutina o una sesión libre
+              {h.pickDayHint}
             </div>
           </div>
 
@@ -967,9 +1007,9 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
                   <div className="row-between">
                     <span className="font-bold">{day.name}</span>
                     <div className="row-center">
-                      {isRecommended && <span className="badge badge-info">Toca hoy</span>}
+                      {isRecommended && <span className="badge badge-info">{h.recommended}</span>}
                       <span className="text-xs text-muted">
-                        {day.exercises.length} ejercicios
+                        {t.common.exercises(day.exercises.length)}
                       </span>
                     </div>
                   </div>
@@ -997,8 +1037,8 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
               }}
             >
               <div className="row-between">
-                <span className="font-bold">Sesión libre</span>
-                <span className="text-xs text-muted">Armala sobre la marcha</span>
+                <span className="font-bold">{h.freeSession}</span>
+                <span className="text-xs text-muted">{h.freeSessionHint}</span>
               </div>
             </button>
           </div>
@@ -1012,7 +1052,7 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
                   className={`chip ${freeSplit === sp ? 'active' : ''}`}
                   onClick={() => setFreeSplit(sp)}
                 >
-                  {sp === 'upper' ? 'Tren superior' : sp === 'lower' ? 'Tren inferior' : 'Full body'}
+                  {t.split[sp]}
                 </button>
               ))}
             </div>
@@ -1025,14 +1065,14 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
               className={`btn btn-sm ${preAteBefore ? 'btn-success' : 'btn-glass'}`}
               onClick={() => setPreAteBefore((v) => !v)}
             >
-              {preAteBefore ? 'Comí antes: Sí' : 'En ayunas'}
+              {preAteBefore ? h.ateBeforeYes : h.fasted}
             </button>
             <button
               type="button"
               className={`btn btn-sm ${preWheyBefore ? 'btn-success' : 'btn-glass'}`}
               onClick={() => setPreWheyBefore((v) => !v)}
             >
-              {preWheyBefore ? 'Whey antes: Sí' : 'Whey antes: No'}
+              {preWheyBefore ? h.wheyBeforeYes : h.wheyBeforeNo}
             </button>
           </div>
 
@@ -1042,7 +1082,7 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
             onClick={handleStartWorkout}
           >
             <Play size={19} fill="currentColor" />
-            Empezar sesión
+            {h.startSession}
           </button>
         </div>
 
@@ -1051,15 +1091,18 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
           <div className="glass-card-compact stack-xs">
             <div className="row-between">
               <span className="section-label" style={{ margin: 0 }}>
-                Última sesión
+                {h.lastSession}
               </span>
               <span className="text-xs text-muted">{formatDateShort(lastSession.date)}</span>
             </div>
             <div className="font-bold">{lastSession.routineDayName}</div>
             <div className="text-xs text-secondary">
-              {lastSession.blocks.reduce((a, b) => a + b.sets.length, 0)} series ·{' '}
-              {lastSession.durationMin ? `${lastSession.durationMin} min` : 'Duración sin cerrar'} ·{' '}
-              {lastSession.ateBefore === false ? 'En ayunas' : 'Con comida previa'}
+              {t.common.sets(lastSession.blocks.reduce((a, b) => a + b.sets.length, 0))} ·{' '}
+              {lastSession.durationMin ? `${lastSession.durationMin} min` : h.notClosed} ·{' '}
+              {lastSession.ateBefore === false ? h.fasted : h.withFood}
+              {lastSessionEffort !== null
+                ? ` · ${t.common.effortOutOf10(lastSessionEffort)}`
+                : ''}
             </div>
           </div>
         )}
@@ -1073,12 +1116,13 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
   const sessionMuscleCounts = getSessionSetsByMuscle(activeSession, state.exercises);
   const totalSessionSets = activeSession.blocks.reduce((a, b) => a + b.sets.length, 0);
   const nonEmptyBlocks = activeSession.blocks.filter((b) => b.sets.length > 0);
+  const sessionAvgEffort = getSessionAverageEffort(activeSession);
 
   const currentLastPerf = currentExercise
     ? getLastExercisePerformance(currentExercise.id, state.sessions, activeSession.id)
     : null;
   const currentSuggestion = currentExercise
-    ? computeExerciseSuggestion(currentExercise, state.sessions, activeSession.id)
+    ? computeExerciseSuggestion(currentExercise, state.sessions, activeSession.id, lang)
     : null;
   const currentPlanned = currentExercise ? plannedByExerciseId.get(currentExercise.id) : undefined;
 
@@ -1108,14 +1152,17 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
                 {activeSession.routineDayName}
               </span>
               {wakeLocked && (
-                <span className="badge badge-success" title="La pantalla no se apaga">
-                  <Sun size={11} /> Activa
+                <span className="badge badge-success" title={h.screenOnTitle}>
+                  <Sun size={11} /> {h.screenOn}
                 </span>
               )}
             </div>
             <div className="text-xs text-muted tabular">
-              Inicio {formatTimeHM(activeSession.startTime)} · {formatSeconds(elapsedSec)} ·{' '}
-              {totalSessionSets} series
+              {h.hudStats(
+                formatTimeHM(activeSession.startTime),
+                formatSeconds(elapsedSec),
+                totalSessionSets
+              )}
             </div>
           </div>
 
@@ -1124,17 +1171,17 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
             className="btn btn-sm btn-danger"
             onClick={() => setShowFinishSheet(true)}
           >
-            Terminar
+            {h.finish}
           </button>
         </div>
 
         {/* Comandos rápidos */}
         <div className="chip-scroll">
           <button type="button" className="chip" onClick={() => setShowPendingSheet(true)}>
-            <ClipboardList size={14} /> ¿Qué me falta?
+            <ClipboardList size={14} /> {h.whatsLeft}
           </button>
           <button type="button" className="chip" onClick={() => setShowSummarySheet(true)}>
-            <FileBarChart2 size={14} /> Dame el resumen
+            <FileBarChart2 size={14} /> {h.summary}
           </button>
           {restTimer.status === 'idle' && (
             <>
@@ -1162,11 +1209,11 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
                   />
                   <div>
                     <div className="text-xs text-muted">
-                      {restTimer.status === 'done' ? 'Descanso completo' : 'Descanso'}
+                      {restTimer.status === 'done' ? h.restDone : h.rest}
                     </div>
                     <div className="font-bold tabular" style={{ fontSize: 20, lineHeight: 1.1 }}>
                       {restTimer.status === 'done'
-                        ? '¡A la siguiente!'
+                        ? h.nextSet
                         : formatSeconds(restTimer.remainingSec)}
                     </div>
                   </div>
@@ -1190,7 +1237,7 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
                     type="button"
                     className="btn btn-sm btn-glass"
                     onClick={restTimer.stop}
-                    aria-label="Cerrar descanso"
+                    aria-label={h.closeRest}
                   >
                     <X size={16} />
                   </button>
@@ -1234,9 +1281,9 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
           <div className="stack-md">
             <div className="row-between">
               <div>
-                <div className="section-label">Escala de esfuerzo · {pendingRating.label}</div>
+                <div className="section-label">{h.effortScale(pendingRating.label)}</div>
                 <div className="font-bold" style={{ fontSize: 17 }}>
-                  ¿Qué tal lo sentiste? ¿Te costó mucho?
+                  {h.ratingQuestion}
                 </div>
               </div>
               <button
@@ -1244,7 +1291,7 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
                 className="btn btn-sm btn-glass"
                 onClick={() => handleSubmitRating(true)}
               >
-                Omitir
+                {t.common.skip}
               </button>
             </div>
             <div className="grid-5">
@@ -1263,19 +1310,13 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
             </div>
             <div className="text-xs text-muted">
               {ratingEffort !== null
-                ? `${ratingEffort}/10 · ${EFFORT_LABELS[ratingEffort]}`
-                : '1 = muy fácil · 10 = esfuerzo máximo'}
+                ? `${ratingEffort}/10 · ${t.effort[ratingEffort]}`
+                : h.effortHint}
             </div>
             <div>
-              <div className="section-label">¿Te gustó el ejercicio?</div>
+              <div className="section-label">{h.enjoyQuestion}</div>
               <div className="grid-3" style={{ marginTop: 8 }}>
-                {(
-                  [
-                    ['liked', 'Me gustó'],
-                    ['neutral', 'Más o menos'],
-                    ['disliked', 'No me gustó'],
-                  ] as const
-                ).map(([value, label]) => (
+                {(['liked', 'neutral', 'disliked'] as const).map((value) => (
                   <button
                     key={value}
                     type="button"
@@ -1283,7 +1324,7 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
                     aria-pressed={ratingEnjoyment === value}
                     onClick={() => setRatingEnjoyment(value)}
                   >
-                    {label}
+                    {t.enjoyment[value]}
                   </button>
                 ))}
               </div>
@@ -1294,7 +1335,7 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
               disabled={ratingEffort === null && ratingEnjoyment === null}
               onClick={() => handleSubmitRating()}
             >
-              Guardar y seguir
+              {h.saveAndContinue}
             </button>
           </div>
         )}
@@ -1302,9 +1343,9 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
         {step === 'pick_exercise' && (
           <div className="stack-sm">
             <div>
-              <div className="section-label">Paso 1</div>
+              <div className="section-label">{h.step1}</div>
               <div className="font-bold" style={{ fontSize: 17 }}>
-                ¿Qué ejercicio hacés ahora?
+                {h.whatNow}
               </div>
             </div>
 
@@ -1318,14 +1359,14 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
                 }}
               >
                 <div className="row-center text-sm font-bold" style={{ color: 'var(--success)' }}>
-                  <Sparkles size={17} /> ¡Completaste todo {activeRoutineDay.name}!
+                  <Sparkles size={17} /> {h.allDone(activeRoutineDay.name)}
                 </div>
                 <button
                   type="button"
                   className="btn btn-sm btn-primary"
                   onClick={() => setShowFinishSheet(true)}
                 >
-                  Cerrar sesión
+                  {h.finishSession}
                 </button>
               </div>
             )}
@@ -1333,11 +1374,11 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
             {/* Ejercicios del día primero */}
             {pendingRoutineExercises.length > 0 && (
               <div className="stack-xs">
-                <div className="text-xs text-muted">Pendientes de {activeRoutineDay?.name}</div>
+                <div className="text-xs text-muted">{h.pendingOf(activeRoutineDay?.name ?? '')}</div>
                 {pendingRoutineExercises.map((planned) => {
                   const ex = exMap.get(planned.exerciseId);
                   if (!ex) return null;
-                  const sug = computeExerciseSuggestion(ex, state.sessions, activeSession.id);
+                  const sug = computeExerciseSuggestion(ex, state.sessions, activeSession.id, lang);
                   const last = getLastExercisePerformance(ex.id, state.sessions, activeSession.id);
                   const lastWeight =
                     last?.sets.reduce((m, s) => Math.max(m, s.weightKg ?? 0), 0) || null;
@@ -1362,16 +1403,16 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
                       >
                         <div className="row-center">
                           <span className="font-bold">{ex.name}</span>
-                          {isSkipped && <span className="badge badge-muted">Saltado</span>}
+                          {isSkipped && <span className="badge badge-muted">{h.skipped}</span>}
                         </div>
                         <div className="text-xs text-muted" style={{ marginTop: 3 }}>
-                          Plan: {planned.sets}×
+                          {h.plan}: {planned.sets}×
                           {planned.targetTimeSec
                             ? `${planned.targetTimeSec}s`
                             : `${planned.repMin ?? 8}–${planned.repMax ?? 12}`}
-                          {lastWeight !== null ? ` · Últ: ${formatWeight(lastWeight)}` : ''}
+                          {lastWeight !== null ? ` · ${h.lastShort}: ${fw(lastWeight)}` : ''}
                           {sug.action === 'increase' && sug.recommendedWeightKg !== null
-                            ? ` · Subir a ${formatWeight(sug.recommendedWeightKg)}`
+                            ? ` · ${h.raiseTo(fw(sug.recommendedWeightKg))}`
                             : ''}
                         </div>
                       </button>
@@ -1379,10 +1420,10 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
                       <button
                         type="button"
                         className="btn btn-sm btn-glass"
-                        title="Máquina ocupada: ver reemplazo o saltar"
+                        title={h.busyTitle}
                         onClick={() => setReplacementFor(ex)}
                       >
-                        <RefreshCw size={14} /> Ocupada
+                        <RefreshCw size={14} /> {h.busy}
                       </button>
                     </div>
                   );
@@ -1398,14 +1439,14 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
                 onClick={() => setShowAllExercises((v) => !v)}
               >
                 <Search size={15} />
-                {showAllExercises ? 'Ocultar buscador' : 'Elegir otro ejercicio del catálogo'}
+                {showAllExercises ? h.hideSearch : h.pickFromCatalog}
               </button>
 
               {(showAllExercises || pendingRoutineExercises.length === 0) && (
                 <div className="stack-xs">
                   <input
                     className="input"
-                    placeholder="Buscar por nombre o músculo..."
+                    placeholder={h.searchPlaceholder}
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                   />
@@ -1426,20 +1467,20 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
                           <div>
                             <div className="font-bold text-sm">{ex.name}</div>
                             <div className="text-xs text-muted">
-                              {MUSCLE_LABELS[ex.primaryMuscle]}
+                              {t.muscles[ex.primaryMuscle]}
                             </div>
                           </div>
                           {done ? (
-                            <span className="badge badge-success">Hecho</span>
+                            <span className="badge badge-success">{h.done}</span>
                           ) : (
-                            <span className="text-xs text-muted">Elegir</span>
+                            <span className="text-xs text-muted">{h.pick}</span>
                           )}
                         </button>
                       );
                     })}
                     {filteredCatalog.length === 0 && (
                       <div className="text-xs text-muted" style={{ padding: 10, textAlign: 'center' }}>
-                        Sin coincidencias para “{searchQuery}”.
+                        {h.noMatches(searchQuery)}
                       </div>
                     )}
                   </div>
@@ -1454,7 +1495,7 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
           <div className="stack-sm">
             <div className="row-center" style={{ color: 'var(--warning)' }}>
               <AlertTriangle size={20} />
-              <span className="font-bold">Aviso de criterio</span>
+              <span className="font-bold">{h.criteriaWarning}</span>
             </div>
             <p className="text-sm text-secondary" style={{ margin: 0 }}>
               {warningText}
@@ -1468,14 +1509,14 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
                   setStep('pick_exercise');
                 }}
               >
-                Elegir otro
+                {h.pickAnother}
               </button>
               <button
                 type="button"
                 className="btn btn-warning"
                 onClick={() => handlePickExercise(pendingExercise, true)}
               >
-                Continuar igual
+                {h.continueAnyway}
               </button>
             </div>
           </div>
@@ -1486,9 +1527,9 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
           <div className="stack-sm">
             <div className="row-between">
               <div>
-                <div className="section-label">Paso 2 · {pendingExercise.name}</div>
+                <div className="section-label">{h.step2(pendingExercise.name)}</div>
                 <div className="font-bold" style={{ fontSize: 17 }}>
-                  ¿Cómo lo hacés?
+                  {h.howQuestion}
                 </div>
               </div>
               <button
@@ -1496,7 +1537,7 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
                 className="btn btn-sm btn-glass"
                 onClick={() => setStep('pick_exercise')}
               >
-                Cambiar
+                {h.change}
               </button>
             </div>
             <div className="grid-2">
@@ -1506,9 +1547,9 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
                 style={{ flexDirection: 'column', gap: 3, minHeight: 74 }}
                 onClick={() => handleChooseMode('individual')}
               >
-                <span>Individual</span>
+                <span>{h.individual}</span>
                 <span className="text-xs" style={{ opacity: 0.85, fontWeight: 500 }}>
-                  Series seguidas
+                  {h.individualHint}
                 </span>
               </button>
               <button
@@ -1517,9 +1558,9 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
                 style={{ flexDirection: 'column', gap: 3, minHeight: 74 }}
                 onClick={() => handleChooseMode('circuit')}
               >
-                <span>En circuito</span>
+                <span>{h.circuit}</span>
                 <span className="text-xs text-muted" style={{ fontWeight: 500 }}>
-                  Alternar ejercicios
+                  {h.circuitHint}
                 </span>
               </button>
             </div>
@@ -1531,15 +1572,15 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
           <div className="stack-sm">
             <div className="row-between">
               <div>
-                <div className="section-label">Armar circuito</div>
-                <div className="font-bold">Elegí los ejercicios y las vueltas</div>
+                <div className="section-label">{h.buildCircuit}</div>
+                <div className="font-bold">{h.buildCircuitHint}</div>
               </div>
               <button
                 type="button"
                 className="btn btn-sm btn-glass"
                 onClick={() => setStep('pick_mode')}
               >
-                Volver
+                {t.common.back}
               </button>
             </div>
 
@@ -1553,7 +1594,7 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
 
             <input
               className="input"
-              placeholder="Filtrar ejercicios para sumar al circuito..."
+              placeholder={h.circuitFilter}
               value={circuitSearch}
               onChange={(e) => setCircuitSearch(e.target.value)}
             />
@@ -1582,7 +1623,7 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
                   >
                     <div>
                       <div className="text-sm font-bold">{ex.name}</div>
-                      <div className="text-xs text-muted">{MUSCLE_LABELS[ex.primaryMuscle]}</div>
+                      <div className="text-xs text-muted">{t.muscles[ex.primaryMuscle]}</div>
                     </div>
                     {selected ? (
                       <Check size={16} color="var(--accent-primary)" />
@@ -1596,7 +1637,7 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
 
             <div>
               <div className="text-xs text-muted" style={{ marginBottom: 6 }}>
-                Cantidad de vueltas
+                {h.rounds}
               </div>
               <div className="grid-6">
                 {[1, 2, 3, 4, 5, 6].map((n) => (
@@ -1618,7 +1659,7 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
               disabled={circuitSelection.length < 2}
               onClick={startCircuitBlock}
             >
-              Empezar circuito ({circuitSelection.length} ejercicios × {circuitRounds} vueltas)
+              {h.startCircuit(circuitSelection.length, circuitRounds)}
             </button>
           </div>
         )}
@@ -1628,9 +1669,9 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
           <div className="stack-sm">
             <div className="row-between">
               <div>
-                <div className="section-label">Paso 3 · {pendingExercise.name}</div>
+                <div className="section-label">{h.step3(pendingExercise.name)}</div>
                 <div className="font-bold" style={{ fontSize: 17 }}>
-                  ¿Cuántas series vas a hacer?
+                  {h.howManySets}
                 </div>
               </div>
               <button
@@ -1638,7 +1679,7 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
                 className="btn btn-sm btn-glass"
                 onClick={() => setStep('pick_mode')}
               >
-                Volver
+                {t.common.back}
               </button>
             </div>
             <div className="grid-6">
@@ -1658,8 +1699,7 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
               })}
             </div>
             <div className="text-xs text-muted">
-              Resaltado según tu rutina ({plannedByExerciseId.get(pendingExercise.id)?.sets ?? 4}{' '}
-              series).
+              {h.highlightedByRoutine(plannedByExerciseId.get(pendingExercise.id)?.sets ?? 4)}
             </div>
           </div>
         )}
@@ -1674,17 +1714,17 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
                   <div className="row-center">
                     <span className="badge badge-info">
                       {activeDraft.mode === 'circuit'
-                        ? `Vuelta ${activeDraft.currentRound} de ${activeDraft.targetSets}`
-                        : `Serie ${activeDraft.currentRound} de ${activeDraft.targetSets}`}
+                        ? h.roundOf(activeDraft.currentRound, activeDraft.targetSets)
+                        : h.setOf(activeDraft.currentRound, activeDraft.targetSets)}
                     </span>
                     {activeDraft.setsLogged.length > 0 && (
                       <button
                         type="button"
                         className="badge badge-muted"
                         onClick={handleUndoLastSet}
-                        title="Deshacer la última serie guardada"
+                        title={h.undoTitle}
                       >
-                        <Undo2 size={11} /> Deshacer
+                        <Undo2 size={11} /> {h.undo}
                       </button>
                     )}
                   </div>
@@ -1697,13 +1737,13 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
                   className="btn btn-sm btn-glass"
                   onClick={() => setReplacementFor(currentExercise)}
                 >
-                  <RefreshCw size={14} /> Cambiar
+                  <RefreshCw size={14} /> {h.change}
                 </button>
               </div>
 
               <div className="glass-soft" style={{ padding: '9px 11px' }}>
                 <div className="row-between text-xs" style={{ gap: 8 }}>
-                  <span className="text-muted">Última vez:</span>
+                  <span className="text-muted">{h.lastTime}</span>
                   <span className="font-bold tabular" style={{ textAlign: 'right' }}>
                     {currentLastPerf
                       ? currentLastPerf.sets
@@ -1711,21 +1751,21 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
                           .map((s) =>
                             currentExercise.measureType === 'time'
                               ? `${s.durationSec ?? '?'}s`
-                              : `${s.reps ?? '?'}×${formatWeight(s.weightKg)}`
+                              : `${s.reps ?? '?'}×${fw(s.weightKg)}`
                           )
                           .join(' / ')
-                      : 'Primera vez'}
+                      : h.firstTime}
                   </span>
                 </div>
                 <div className="row-between text-xs" style={{ marginTop: 4, gap: 8 }}>
-                  <span className="text-muted">Objetivo hoy:</span>
+                  <span className="text-muted">{h.targetToday}</span>
                   <span
                     className="font-bold"
                     style={{ color: 'var(--accent-primary)', textAlign: 'right' }}
                   >
                     {currentSuggestion?.recommendedWeightKg !== null &&
                     currentSuggestion?.recommendedWeightKg !== undefined
-                      ? `${formatWeight(currentSuggestion.recommendedWeightKg)} · `
+                      ? `${fw(currentSuggestion.recommendedWeightKg)} · `
                       : ''}
                     {currentPlanned?.targetTimeSec
                       ? `${currentPlanned.targetTimeSec} s`
@@ -1745,11 +1785,11 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
                 onClick={handleCopyPreviousSet}
               >
                 <Copy size={15} />
-                Igual que la anterior (
-                {currentExercise.measureType === 'time'
-                  ? `${previousSetForCurrentExercise.durationSec ?? 30} s`
-                  : `${formatWeight(previousSetForCurrentExercise.weightKg)} × ${previousSetForCurrentExercise.reps ?? 12}`}
-                )
+                {h.sameAsPrevious(
+                  currentExercise.measureType === 'time'
+                    ? `${previousSetForCurrentExercise.durationSec ?? 30} s`
+                    : `${fw(previousSetForCurrentExercise.weightKg)} × ${previousSetForCurrentExercise.reps ?? 12}`
+                )}
               </button>
             )}
 
@@ -1757,7 +1797,7 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
             <div className="stack-xs">
               <div className="row-between">
                 <span className="section-label" style={{ margin: 0 }}>
-                  Peso {currentExercise.equipment === 'mancuernas' ? '(por mano)' : ''}
+                  {h.weight} {currentExercise.equipment === 'mancuernas' ? h.perHand : ''}
                 </span>
                 {currentExercise.equipment === 'peso_corporal' ? (
                   <button
@@ -1766,10 +1806,10 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
                     style={{ color: 'var(--accent-primary)' }}
                     onClick={() => setWeightKg(0)}
                   >
-                    Usar peso corporal (0 kg)
+                    {h.useBodyweight}
                   </button>
                 ) : (
-                  <span className="text-xs text-muted">Tocá el número para saltar</span>
+                  <span className="text-xs text-muted">{h.tapToType}</span>
                 )}
               </div>
 
@@ -1821,16 +1861,16 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
                       setWeightDraftText(String(weightKg));
                       setEditingWeightDirect(true);
                     }}
-                    title="Tocá para ingresar un peso directo"
+                    title={h.tapToTypeTitle}
                   >
                     <span className="solid-big-number">
                       {weightKg === 0
-                        ? 'Corp.'
+                        ? h.bodyweightShort
                         : Number.isInteger(weightKg)
                           ? weightKg
-                          : weightKg.toFixed(1).replace('.', ',')}
+                          : formatNumber(weightKg, lang)}
                     </span>
-                    <span className="solid-unit">{weightKg === 0 ? 'Sin lastre' : 'kg'}</span>
+                    <span className="solid-unit">{weightKg === 0 ? h.noExtraLoad : 'kg'}</span>
                   </button>
                 )}
 
@@ -1859,10 +1899,10 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
             <div className="stack-xs">
               <div className="section-label" style={{ margin: 0 }}>
                 {currentExercise.measureType === 'time'
-                  ? 'Tiempo (segundos)'
+                  ? h.timeSeconds
                   : currentExercise.measureType === 'reps_per_side'
-                    ? 'Repeticiones (por lado)'
-                    : 'Repeticiones'}
+                    ? h.repsPerSide
+                    : h.reps}
               </div>
 
               <div
@@ -1891,10 +1931,10 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
                   </span>
                   <span className="solid-unit">
                     {currentExercise.measureType === 'time'
-                      ? 'segundos'
+                      ? h.unitSeconds
                       : currentExercise.measureType === 'reps_per_side'
-                        ? 'reps / lado'
-                        : 'reps'}
+                        ? h.unitRepsSide
+                        : h.unitReps}
                   </span>
                 </div>
                 <button
@@ -1935,7 +1975,7 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
             {/* ¿CÓMO SALIÓ? (INTENSIDAD / RIR) */}
             <div className="stack-xs">
               <div className="section-label" style={{ margin: 0 }}>
-                ¿Cómo salió? (repeticiones en reserva)
+                {h.rirQuestion}
               </div>
               <div className="chip-row">
                 {RIR_OPTIONS.map((opt) => (
@@ -1946,7 +1986,7 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
                     style={{ flex: '1 1 auto', justifyContent: 'center' }}
                     onClick={() => setRir(opt.value)}
                   >
-                    <span>{opt.label}</span>
+                    <span>{t.rir[opt.value].label}</span>
                   </button>
                 ))}
               </div>
@@ -1955,7 +1995,7 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
             {/* ¿QUÉ TE FRENÓ? (FATIGA OPCIONAL) */}
             <div className="stack-xs">
               <div className="section-label" style={{ margin: 0 }}>
-                ¿Qué te frenó? (opcional)
+                {h.fatigueQuestion}
               </div>
               <div className="chip-row">
                 {FATIGUE_OPTIONS.map((opt) => {
@@ -1969,7 +2009,7 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
                       }`}
                       onClick={() => setFatigue(opt.value)}
                     >
-                      {opt.label}
+                      {t.fatigue[opt.value]}
                     </button>
                   );
                 })}
@@ -1980,7 +2020,7 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
             {showNoteInput ? (
               <input
                 className="input"
-                placeholder="Nota breve (ej. subí el asiento, buen descanso...)"
+                placeholder={h.notePlaceholder}
                 value={setNote}
                 onChange={(e) => setSetNote(e.target.value)}
               />
@@ -1991,7 +2031,7 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
                 style={{ alignSelf: 'flex-start', textDecoration: 'underline' }}
                 onClick={() => setShowNoteInput(true)}
               >
-                + Agregar nota a esta serie
+                {h.addNote}
               </button>
             )}
 
@@ -2006,7 +2046,7 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
                 }}
               >
                 <div className="text-xs font-bold" style={{ color: 'var(--warning)' }}>
-                  ¿Qué queda a confirmar en esta serie?
+                  {h.confirmQuestion}
                 </div>
                 <div className="grid-3">
                   <button
@@ -2014,21 +2054,21 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
                     className="btn btn-sm btn-solid"
                     onClick={() => handleSaveSet('missing_reps')}
                   >
-                    Sin reps
+                    {h.missingReps}
                   </button>
                   <button
                     type="button"
                     className="btn btn-sm btn-solid"
                     onClick={() => handleSaveSet('missing_weight')}
                   >
-                    Sin peso
+                    {h.missingWeight}
                   </button>
                   <button
                     type="button"
                     className="btn btn-sm btn-solid"
                     onClick={() => handleSaveSet('check_both')}
                   >
-                    Revisar todo
+                    {h.checkBoth}
                   </button>
                 </div>
               </div>
@@ -2042,7 +2082,7 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
                 onClick={() => handleSaveSet('none')}
               >
                 <CheckCircle2 size={20} />
-                Guardar serie {activeDraft.currentRound} de {activeDraft.targetSets}
+                {h.saveSet(activeDraft.currentRound, activeDraft.targetSets)}
               </button>
 
               <div className="grid-3">
@@ -2051,17 +2091,17 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
                   className={`btn btn-sm ${showConfirmOptions ? 'btn-warning' : 'btn-glass'}`}
                   onClick={() => setShowConfirmOptions((v) => !v)}
                 >
-                  A confirmar
+                  {t.common.toConfirm}
                 </button>
                 <button type="button" className="btn btn-sm btn-glass" onClick={handleAddExtraSet}>
-                  +1 serie
+                  {h.extraSet}
                 </button>
                 <button
                   type="button"
                   className="btn btn-sm btn-glass"
                   onClick={handleFinishBlockEarly}
                 >
-                  Cerrar bloq.
+                  {h.closeBlock}
                 </button>
               </div>
             </div>
@@ -2071,20 +2111,21 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
 
       {/* SHEET: MÁQUINA OCUPADA / REEMPLAZOS */}
       <BottomSheet
+        closeLabel={t.common.close}
         open={Boolean(replacementFor)}
-        title={replacementFor ? `Ocupada: ${replacementFor.name}` : 'Reemplazos'}
+        title={replacementFor ? h.busySheetTitle(replacementFor.name) : h.swaps}
         onClose={() => setReplacementFor(null)}
       >
         {replacementFor && (
           <div className="stack-md">
             <p className="text-sm text-secondary" style={{ margin: 0 }}>
-              Elegí un reemplazo equivalente para{' '}
-              <strong>{MUSCLE_LABELS[replacementFor.primaryMuscle]}</strong> o saltalo para hacerlo
-              después.
+              {h.swapIntroBefore}
+              <strong>{t.muscles[replacementFor.primaryMuscle]}</strong>
+              {h.swapIntroAfter}
             </p>
 
             <div className="stack-xs">
-              <div className="section-label">Reemplazos sugeridos</div>
+              <div className="section-label">{h.suggestedSwaps}</div>
               {replacementFor.replacementIds
                 .map((id) => exMap.get(id))
                 .filter((e): e is Exercise => Boolean(e))
@@ -2109,10 +2150,10 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
                     <div>
                       <div className="font-bold">{alt.name}</div>
                       <div className="text-xs text-muted">
-                        {MUSCLE_LABELS[alt.primaryMuscle]} · mismo estímulo
+                        {t.muscles[alt.primaryMuscle]} · {h.sameStimulus}
                       </div>
                     </div>
-                    <span className="badge badge-info">Usar</span>
+                    <span className="badge badge-info">{h.use}</span>
                   </button>
                 ))}
             </div>
@@ -2122,7 +2163,7 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
               className="btn btn-glass btn-full"
               onClick={() => handleSkipMachine(replacementFor.id)}
             >
-              <SkipForward size={17} /> Saltar y volver después
+              <SkipForward size={17} /> {h.skipLater}
             </button>
           </div>
         )}
@@ -2130,18 +2171,19 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
 
       {/* SHEET: ¿QUÉ ME FALTA? */}
       <BottomSheet
+        closeLabel={t.common.close}
         open={showPendingSheet}
-        title="¿Qué me falta hoy?"
+        title={h.whatsLeftTitle}
         onClose={() => setShowPendingSheet(false)}
       >
         <div className="stack-md">
           <div>
-            <div className="section-label">Pendientes del día ({pendingRoutineExercises.length})</div>
+            <div className="section-label">{h.pendingCount(pendingRoutineExercises.length)}</div>
             {pendingRoutineExercises.length === 0 ? (
               <div className="glass-soft" style={{ padding: 14 }}>
                 <div className="row-center" style={{ color: 'var(--success)' }}>
                   <Sparkles size={18} />
-                  <span className="font-bold">Completaste todo lo planificado para hoy.</span>
+                  <span className="font-bold">{h.allPlannedDone}</span>
                 </div>
               </div>
             ) : (
@@ -2166,7 +2208,7 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
                             : `${p.repMin ?? 8}–${p.repMax ?? 12}`}
                         </div>
                       </div>
-                      <span className="badge badge-info">Empezar</span>
+                      <span className="badge badge-info">{h.start}</span>
                     </button>
                   );
                 })}
@@ -2175,9 +2217,9 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
           </div>
 
           <div>
-            <div className="section-label">Hecho (en orden real)</div>
+            <div className="section-label">{h.doneInOrder}</div>
             {nonEmptyBlocks.length === 0 ? (
-              <p className="text-xs text-muted">Todavía no cargaste series en esta sesión.</p>
+              <p className="text-xs text-muted">{h.noSetsYet}</p>
             ) : (
               <div className="stack-xs">
                 {nonEmptyBlocks.map((b, i) => (
@@ -2186,7 +2228,7 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
                       <span className="font-bold text-sm">
                         {i + 1}. {b.exerciseIds.map((id) => exMap.get(id)?.name).join(' + ')}
                       </span>
-                      <span className="badge badge-success">{b.sets.length} series</span>
+                      <span className="badge badge-success">{t.common.sets(b.sets.length)}</span>
                     </div>
                   </div>
                 ))}
@@ -2198,8 +2240,9 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
 
       {/* SHEET: DAME EL RESUMEN */}
       <BottomSheet
+        closeLabel={t.common.close}
         open={showSummarySheet}
-        title="Resumen de la sesión"
+        title={h.summaryTitle}
         onClose={() => setShowSummarySheet(false)}
       >
         <div className="stack-md">
@@ -2208,24 +2251,24 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
               <span className="font-bold" style={{ fontSize: 22 }}>
                 {totalSessionSets}
               </span>
-              <span className="solid-unit">Series</span>
+              <span className="solid-unit">{h.kpiSets}</span>
             </div>
             <div className="solid-metric-box">
               <span className="font-bold" style={{ fontSize: 22 }}>
                 {Math.max(1, Math.round(elapsedSec / 60))}m
               </span>
-              <span className="solid-unit">Tiempo</span>
+              <span className="solid-unit">{h.kpiTime}</span>
             </div>
             <div className="solid-metric-box">
               <span className="font-bold" style={{ fontSize: 22 }}>
                 {nonEmptyBlocks.length}
               </span>
-              <span className="solid-unit">Bloques</span>
+              <span className="solid-unit">{h.kpiBlocks}</span>
             </div>
           </div>
 
           <div>
-            <div className="section-label">Series por músculo hoy</div>
+            <div className="section-label">{h.setsByMuscle}</div>
             <div className="stack-xs">
               {(Object.entries(sessionMuscleCounts) as [MuscleGroup, number][])
                 .filter(([, count]) => count > 0)
@@ -2236,24 +2279,78 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
                     className="row-between glass-soft"
                     style={{ padding: '8px 12px' }}
                   >
-                    <span className="font-bold text-sm">{MUSCLE_LABELS[muscle]}</span>
-                    <span className="solid-metric-pill">{count} series</span>
+                    <span className="font-bold text-sm">{t.muscles[muscle]}</span>
+                    <span className="solid-metric-pill">{t.common.sets(count)}</span>
                   </div>
                 ))}
               {totalSessionSets === 0 && (
-                <p className="text-xs text-muted">Cargá tu primera serie para ver el desglose.</p>
+                <p className="text-xs text-muted">{h.firstSetHint}</p>
               )}
             </div>
           </div>
 
+          {nonEmptyBlocks.length > 0 && (
+            <div>
+              <div className="row-between">
+                <div className="section-label">{h.effortByExercise}</div>
+                {sessionAvgEffort !== null && (
+                  <span className="text-xs text-muted">
+                    {h.kpiEffort}{' '}
+                    <span className="solid-metric-pill">
+                      {formatNumber(sessionAvgEffort, lang)}/10
+                    </span>
+                  </span>
+                )}
+              </div>
+              <div className="stack-xs">
+                {nonEmptyBlocks.map((b) => (
+                  <div
+                    key={b.id}
+                    className="row-between glass-soft"
+                    style={{ padding: '8px 12px', gap: 8 }}
+                  >
+                    <span className="font-bold text-sm">
+                      {b.exerciseIds
+                        .map((id) => exMap.get(id)?.name)
+                        .filter(Boolean)
+                        .join(' + ')}
+                    </span>
+                    <div className="row-center">
+                      {b.enjoyment && (
+                        <span
+                          className={`badge ${
+                            b.enjoyment === 'liked'
+                              ? 'badge-success'
+                              : b.enjoyment === 'disliked'
+                                ? 'badge-danger'
+                                : 'badge-muted'
+                          }`}
+                        >
+                          {t.enjoyment[b.enjoyment]}
+                        </span>
+                      )}
+                      {typeof b.effort === 'number' ? (
+                        <span className="solid-metric-pill" title={t.effort[b.effort]}>
+                          {b.effort}/10
+                        </span>
+                      ) : (
+                        <span className="text-xs text-muted">{h.notRated}</span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {totalSessionSets > 0 && (
             <div>
-              <div className="section-label">Pesos recomendados para la próxima</div>
+              <div className="section-label">{h.nextWeights}</div>
               <div className="stack-xs">
                 {Array.from(completedExerciseIds).map((exId) => {
                   const ex = exMap.get(exId);
                   if (!ex) return null;
-                  const sug = computeExerciseSuggestion(ex, state.sessions);
+                  const sug = computeExerciseSuggestion(ex, state.sessions, undefined, lang);
                   return (
                     <div key={exId} className="glass-soft" style={{ padding: '9px 12px' }}>
                       <div className="row-between">
@@ -2264,7 +2361,7 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
                           }`}
                         >
                           {sug.recommendedWeightKg !== null
-                            ? formatWeight(sug.recommendedWeightKg)
+                            ? fw(sug.recommendedWeightKg)
                             : sug.recommendedReps}
                         </span>
                       </div>
@@ -2282,8 +2379,9 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
 
       {/* SHEET: TERMINAR SESIÓN (CHEQUEO POST-SESIÓN) */}
       <BottomSheet
+        closeLabel={t.common.close}
         open={showFinishSheet}
-        title="Cerrar sesión"
+        title={h.finishSession}
         onClose={() => setShowFinishSheet(false)}
       >
         <div className="stack-md">
@@ -2291,16 +2389,16 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
             <div className="row-center">
               <Clock size={16} color="var(--accent-primary)" />
               <span className="text-sm">
-                Duración automática: <strong>{Math.max(1, Math.round(elapsedSec / 60))} min</strong>
+                {h.autoDuration} <strong>{Math.max(1, Math.round(elapsedSec / 60))} min</strong>
               </span>
             </div>
-            <span className="badge badge-info">{totalSessionSets} series</span>
+            <span className="badge badge-info">{t.common.sets(totalSessionSets)}</span>
           </div>
 
           <div className="stack-xs">
             <div className="row-between">
               <span className="section-label" style={{ margin: 0 }}>
-                <Flame size={12} style={{ verticalAlign: 'middle' }} /> Agotamiento (1 a 10)
+                <Flame size={12} style={{ verticalAlign: 'middle' }} /> {h.exhaustion}
               </span>
               <span className="solid-metric-pill">{exhaustion}/10</span>
             </div>
@@ -2321,7 +2419,7 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
           <div className="stack-xs">
             <div className="row-between">
               <span className="section-label" style={{ margin: 0 }}>
-                Cómo dormiste (1 a 10)
+                {h.sleep}
               </span>
               <span className="solid-metric-pill">{sleepQuality}/10</span>
             </div>
@@ -2341,7 +2439,7 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
 
           <div className="stack-xs">
             <div className="section-label" style={{ margin: 0 }}>
-              ¿Comiste antes?
+              {h.ateBeforeQuestion}
             </div>
             <div className="grid-2">
               <button
@@ -2349,21 +2447,21 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
                 className={`btn btn-sm ${finishAteBefore ? 'btn-primary' : 'btn-glass'}`}
                 onClick={() => setFinishAteBefore(true)}
               >
-                Sí, comí antes
+                {h.ateYes}
               </button>
               <button
                 type="button"
                 className={`btn btn-sm ${!finishAteBefore ? 'btn-primary' : 'btn-glass'}`}
                 onClick={() => setFinishAteBefore(false)}
               >
-                No (ayunas)
+                {h.ateNo}
               </button>
             </div>
           </div>
 
           <div className="stack-xs">
             <div className="section-label" style={{ margin: 0 }}>
-              Whey protein
+              {h.wheyTitle}
             </div>
             <div className="grid-4">
               {(['antes', 'despues', 'ambos', 'no'] as WheyTiming[]).map((w) => (
@@ -2373,13 +2471,7 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
                   className={`btn btn-sm ${finishWhey === w ? 'btn-primary' : 'btn-glass'}`}
                   onClick={() => setFinishWhey(w)}
                 >
-                  {w === 'antes'
-                    ? 'Antes'
-                    : w === 'despues'
-                      ? 'Después'
-                      : w === 'ambos'
-                        ? 'Ambos'
-                        : 'No'}
+                  {t.whey[w]}
                 </button>
               ))}
             </div>
@@ -2387,7 +2479,7 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
 
           <textarea
             className="textarea"
-            placeholder="Notas de la sesión (opcional)..."
+            placeholder={h.notesPlaceholder}
             value={finishNotes}
             onChange={(e) => setFinishNotes(e.target.value)}
           />
@@ -2397,7 +2489,7 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
             className="btn btn-lg btn-primary btn-full"
             onClick={handleConfirmFinishSession}
           >
-            <Dumbbell size={18} /> Guardar y cerrar sesión
+            <Dumbbell size={18} /> {h.saveAndFinish}
           </button>
 
           {totalSessionSets === 0 && (
@@ -2410,7 +2502,7 @@ export function HoyScreen({ store, preselectedDayId, onClearPreselectedDay }: Ho
                 setShowFinishSheet(false);
               }}
             >
-              <Trash2 size={15} /> Descartar sesión vacía
+              <Trash2 size={15} /> {h.discardEmpty}
             </button>
           )}
         </div>

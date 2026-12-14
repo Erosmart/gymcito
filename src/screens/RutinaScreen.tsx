@@ -10,10 +10,10 @@ import {
   Trash2,
 } from 'lucide-react';
 import { BottomSheet } from '../components/BottomSheet';
+import { APP_COPY, detectLanguage } from '../i18n/appCopy';
 import type { GymStore } from '../store/useGymStore';
-import type { MuscleGroup, SplitGroup } from '../types/gym';
+import type { AppLanguage, MuscleGroup, SplitGroup } from '../types/gym';
 import {
-  MUSCLE_LABELS,
   computeExerciseSuggestion,
   formatWeight,
   getRoutinePlannedSetsByMuscle,
@@ -23,6 +23,7 @@ import {
 interface RutinaScreenProps {
   store: GymStore;
   onStartDay: (dayId: string) => void;
+  language?: AppLanguage;
 }
 
 const REP_RANGE_PRESETS: { min: number; max: number; label: string }[] = [
@@ -35,8 +36,11 @@ const REP_RANGE_PRESETS: { min: number; max: number; label: string }[] = [
 
 const TIME_PRESETS = [20, 30, 45, 60];
 
-export function RutinaScreen({ store, onStartDay }: RutinaScreenProps) {
+export function RutinaScreen({ store, onStartDay, language }: RutinaScreenProps) {
   const { state, activeRoutine } = store;
+  const lang = language ?? detectLanguage(state.profile.language);
+  const t = APP_COPY[lang];
+  const ru = t.rutina;
   const exMap = useMemo(
     () => new Map(state.exercises.map((e) => [e.id, e])),
     [state.exercises]
@@ -75,10 +79,10 @@ export function RutinaScreen({ store, onStartDay }: RutinaScreenProps) {
       const matchQ =
         !q ||
         e.name.toLowerCase().includes(q) ||
-        MUSCLE_LABELS[e.primaryMuscle].toLowerCase().includes(q);
+        t.muscles[e.primaryMuscle].toLowerCase().includes(q);
       return matchM && matchQ;
     });
-  }, [state.exercises, exSearch, exMuscleFilter]);
+  }, [state.exercises, exSearch, exMuscleFilter, t]);
 
   const handleSelectRoutine = (id: string) => {
     store.setActiveRoutine(id);
@@ -92,11 +96,11 @@ export function RutinaScreen({ store, onStartDay }: RutinaScreenProps) {
     const d1 = uid('day');
     store.addRoutine({
       name: newRoutineName.trim(),
-      description: newRoutineDesc.trim() || 'Rutina personalizada',
+      description: newRoutineDesc.trim() || ru.customRoutine,
       startDate: new Date().toISOString().slice(0, 10),
       days: [
-        { id: d1, name: 'Día 1 · Superior', splitGroup: 'upper' as SplitGroup, order: 1, exercises: [] },
-        { id: uid('day'), name: 'Día 2 · Inferior', splitGroup: 'lower' as SplitGroup, order: 2, exercises: [] },
+        { id: d1, name: ru.defaultDay1, splitGroup: 'upper' as SplitGroup, order: 1, exercises: [] },
+        { id: uid('day'), name: ru.defaultDay2, splitGroup: 'lower' as SplitGroup, order: 2, exercises: [] },
       ],
     });
     setSelectedDayId(d1);
@@ -122,15 +126,15 @@ export function RutinaScreen({ store, onStartDay }: RutinaScreenProps) {
     <div className="stack-md">
       <div className="screen-header">
         <div>
-          <h1 className="screen-title">Rutina</h1>
-          <p className="screen-subtitle">Días, ejercicios y volumen semanal editable</p>
+          <h1 className="screen-title">{ru.title}</h1>
+          <p className="screen-subtitle">{ru.subtitle}</p>
         </div>
         <button
           type="button"
           className="btn btn-sm btn-glass"
           onClick={() => setShowNewRoutineSheet(true)}
         >
-          <Plus size={15} /> Nueva
+          <Plus size={15} /> {ru.newButton}
         </button>
       </div>
 
@@ -161,12 +165,12 @@ export function RutinaScreen({ store, onStartDay }: RutinaScreenProps) {
             onClick={() => setEditing((v) => !v)}
           >
             {editing ? <Check size={15} /> : <Edit3 size={15} />}
-            {editing ? 'Listo' : 'Editar'}
+            {editing ? ru.done : ru.edit}
           </button>
         </div>
 
         <div>
-          <div className="section-label">Volumen semanal planificado (series por músculo)</div>
+          <div className="section-label">{ru.plannedVolume}</div>
           <div className="chip-row">
             {weeklyPlanned.map((item) => {
               const tone =
@@ -177,12 +181,12 @@ export function RutinaScreen({ store, onStartDay }: RutinaScreenProps) {
                     : 'badge-success';
               return (
                 <span key={item.muscle} className={`badge ${tone}`}>
-                  {MUSCLE_LABELS[item.muscle]}: {item.sets}
+                  {t.muscles[item.muscle]}: {item.sets}
                 </span>
               );
             })}
             {weeklyPlanned.length === 0 && (
-              <span className="text-xs text-muted">Agregá ejercicios para ver el volumen semanal.</span>
+              <span className="text-xs text-muted">{ru.addForVolume}</span>
             )}
           </div>
         </div>
@@ -206,7 +210,7 @@ export function RutinaScreen({ store, onStartDay }: RutinaScreenProps) {
             className="chip"
             onClick={() => setShowAddDaySheet(true)}
           >
-            <Plus size={14} /> Día
+            <Plus size={14} /> {ru.dayChip}
           </button>
         )}
       </div>
@@ -220,12 +224,8 @@ export function RutinaScreen({ store, onStartDay }: RutinaScreenProps) {
                 {currentDay.name}
               </div>
               <div className="text-xs text-muted">
-                {currentDay.exercises.reduce((a, e) => a + e.sets, 0)} series planificadas ·{' '}
-                {currentDay.splitGroup === 'upper'
-                  ? 'Tren superior'
-                  : currentDay.splitGroup === 'lower'
-                    ? 'Tren inferior'
-                    : 'Mixto'}
+                {ru.plannedSets(currentDay.exercises.reduce((a, e) => a + e.sets, 0))} ·{' '}
+                {t.split[currentDay.splitGroup]}
               </div>
             </div>
             <button
@@ -233,7 +233,7 @@ export function RutinaScreen({ store, onStartDay }: RutinaScreenProps) {
               className="btn btn-sm btn-primary"
               onClick={() => onStartDay(currentDay.id)}
             >
-              <Play size={14} fill="currentColor" /> Entrenar
+              <Play size={14} fill="currentColor" /> {ru.train}
             </button>
           </div>
         ) : (
@@ -250,7 +250,7 @@ export function RutinaScreen({ store, onStartDay }: RutinaScreenProps) {
                     currentDay.splitGroup
                   )
                 }
-                aria-label="Nombre del día"
+                aria-label={ru.dayNameAria}
               />
               {activeRoutine.days.length > 1 && (
                 <button
@@ -261,7 +261,8 @@ export function RutinaScreen({ store, onStartDay }: RutinaScreenProps) {
                     store.removeDayFromRoutine(activeRoutine.id, currentDay.id);
                     if (remaining[0]) setSelectedDayId(remaining[0].id);
                   }}
-                  title="Eliminar día"
+                  title={ru.deleteDay}
+                  aria-label={ru.deleteDay}
                 >
                   <Trash2 size={15} />
                 </button>
@@ -278,7 +279,7 @@ export function RutinaScreen({ store, onStartDay }: RutinaScreenProps) {
                     store.renameRoutineDay(activeRoutine.id, currentDay.id, currentDay.name, sp)
                   }
                 >
-                  {sp === 'upper' ? 'Tren superior' : sp === 'lower' ? 'Tren inferior' : 'Mixto'}
+                  {t.split[sp]}
                 </button>
               ))}
             </div>
@@ -288,14 +289,14 @@ export function RutinaScreen({ store, onStartDay }: RutinaScreenProps) {
         <div className="stack-xs">
           {currentDay.exercises.length === 0 && (
             <div className="glass-soft" style={{ padding: 16, textAlign: 'center' }}>
-              <span className="text-sm text-muted">Este día todavía no tiene ejercicios.</span>
+              <span className="text-sm text-muted">{ru.emptyDay}</span>
             </div>
           )}
 
           {currentDay.exercises.map((planned, idx) => {
             const ex = exMap.get(planned.exerciseId);
             if (!ex) return null;
-            const sug = computeExerciseSuggestion(ex, state.sessions);
+            const sug = computeExerciseSuggestion(ex, state.sessions, undefined, lang);
 
             return (
               <div
@@ -309,7 +310,7 @@ export function RutinaScreen({ store, onStartDay }: RutinaScreenProps) {
                       {idx + 1}. {ex.name}
                     </div>
                     <div className="text-xs text-muted">
-                      {MUSCLE_LABELS[ex.primaryMuscle]}
+                      {t.muscles[ex.primaryMuscle]}
                       {planned.notes ? ` · ${planned.notes}` : ''}
                     </div>
                   </div>
@@ -325,13 +326,13 @@ export function RutinaScreen({ store, onStartDay }: RutinaScreenProps) {
 
                 {!editing ? (
                   <div className="row-between text-xs text-muted">
-                    <span>Descanso: {planned.restSec} s</span>
+                    <span>{ru.rest(planned.restSec)}</span>
                     <span>
-                      Próxima:{' '}
+                      {ru.next}{' '}
                       <strong style={{ color: 'var(--text-primary)' }}>
                         {sug.recommendedWeightKg !== null
-                          ? formatWeight(sug.recommendedWeightKg)
-                          : 'A definir'}
+                          ? formatWeight(sug.recommendedWeightKg, lang)
+                          : ru.toBeDefined}
                       </strong>
                     </span>
                   </div>
@@ -339,7 +340,7 @@ export function RutinaScreen({ store, onStartDay }: RutinaScreenProps) {
                   <div className="stack-xs" style={{ marginTop: 4 }}>
                     <div className="row-between">
                       <div className="row-center">
-                        <span className="text-xs text-muted">Series:</span>
+                        <span className="text-xs text-muted">{ru.setsLabel}</span>
                         <button
                           type="button"
                           className="btn btn-sm btn-solid"
@@ -374,7 +375,7 @@ export function RutinaScreen({ store, onStartDay }: RutinaScreenProps) {
                       </div>
 
                       <div className="row-center">
-                        <span className="text-xs text-muted">Desc:</span>
+                        <span className="text-xs text-muted">{ru.restShort}</span>
                         <button
                           type="button"
                           className="btn btn-sm btn-glass"
@@ -443,6 +444,7 @@ export function RutinaScreen({ store, onStartDay }: RutinaScreenProps) {
                           type="button"
                           className="btn btn-sm btn-glass"
                           disabled={idx === 0}
+                          aria-label={ru.moveUp}
                           onClick={() =>
                             store.moveExerciseInDay(activeRoutine.id, currentDay.id, planned.id, -1)
                           }
@@ -453,6 +455,7 @@ export function RutinaScreen({ store, onStartDay }: RutinaScreenProps) {
                           type="button"
                           className="btn btn-sm btn-glass"
                           disabled={idx === currentDay.exercises.length - 1}
+                          aria-label={ru.moveDown}
                           onClick={() =>
                             store.moveExerciseInDay(activeRoutine.id, currentDay.id, planned.id, 1)
                           }
@@ -468,7 +471,7 @@ export function RutinaScreen({ store, onStartDay }: RutinaScreenProps) {
                           store.removeExerciseFromDay(activeRoutine.id, currentDay.id, planned.id)
                         }
                       >
-                        <Trash2 size={14} /> Quitar
+                        <Trash2 size={14} /> {ru.remove}
                       </button>
                     </div>
                   </div>
@@ -484,15 +487,16 @@ export function RutinaScreen({ store, onStartDay }: RutinaScreenProps) {
             className="btn btn-glass btn-full"
             onClick={() => setShowAddExSheet(true)}
           >
-            <Plus size={17} /> Agregar ejercicio a {currentDay.name}
+            <Plus size={17} /> {ru.addExerciseTo(currentDay.name)}
           </button>
         )}
       </div>
 
       {/* SHEET: AGREGAR EJERCICIO AL DÍA */}
       <BottomSheet
+        closeLabel={t.common.close}
         open={showAddExSheet}
-        title={`Agregar a ${currentDay.name}`}
+        title={ru.addTo(currentDay.name)}
         onClose={() => setShowAddExSheet(false)}
       >
         <div className="stack-sm">
@@ -510,7 +514,8 @@ export function RutinaScreen({ store, onStartDay }: RutinaScreenProps) {
             <input
               className="input"
               style={{ paddingLeft: 36 }}
-              placeholder="Buscar ejercicio..."
+              placeholder={ru.searchExercise}
+              aria-label={ru.searchExercise}
               value={exSearch}
               onChange={(e) => setExSearch(e.target.value)}
             />
@@ -522,16 +527,16 @@ export function RutinaScreen({ store, onStartDay }: RutinaScreenProps) {
               className={`chip ${exMuscleFilter === 'all' ? 'active' : ''}`}
               onClick={() => setExMuscleFilter('all')}
             >
-              Todos
+              {ru.all}
             </button>
-            {(Object.keys(MUSCLE_LABELS) as MuscleGroup[]).map((m) => (
+            {(Object.keys(t.muscles) as MuscleGroup[]).map((m) => (
               <button
                 key={m}
                 type="button"
                 className={`chip ${exMuscleFilter === m ? 'active' : ''}`}
                 onClick={() => setExMuscleFilter(m)}
               >
-                {MUSCLE_LABELS[m]}
+                {t.muscles[m]}
               </button>
             ))}
           </div>
@@ -557,14 +562,14 @@ export function RutinaScreen({ store, onStartDay }: RutinaScreenProps) {
               >
                 <div>
                   <div className="font-bold text-sm">{ex.name}</div>
-                  <div className="text-xs text-muted">{MUSCLE_LABELS[ex.primaryMuscle]}</div>
+                  <div className="text-xs text-muted">{t.muscles[ex.primaryMuscle]}</div>
                 </div>
                 <Plus size={17} color="var(--accent-primary)" />
               </button>
             ))}
             {catalogFiltered.length === 0 && (
               <p className="text-xs text-muted" style={{ textAlign: 'center', padding: 12 }}>
-                No se encontraron ejercicios con ese filtro.
+                {ru.noResults}
               </p>
             )}
           </div>
@@ -573,22 +578,26 @@ export function RutinaScreen({ store, onStartDay }: RutinaScreenProps) {
 
       {/* SHEET: AGREGAR DÍA */}
       <BottomSheet
+        closeLabel={t.common.close}
         open={showAddDaySheet}
-        title="Agregar día a la rutina"
+        title={ru.addDayTitle}
         onClose={() => setShowAddDaySheet(false)}
       >
         <div className="stack-sm">
           <div className="stack-xs">
-            <label className="section-label">Nombre del día</label>
+            <label className="section-label" htmlFor="new-day-name">
+              {ru.dayName}
+            </label>
             <input
+              id="new-day-name"
               className="input"
-              placeholder="Ej. Superior C o Brazos"
+              placeholder={ru.dayNamePlaceholder}
               value={newDayName}
               onChange={(e) => setNewDayName(e.target.value)}
             />
           </div>
           <div className="stack-xs">
-            <label className="section-label">Enfoque</label>
+            <span className="section-label">{ru.focus}</span>
             <div className="chip-row">
               {(['upper', 'lower', 'full'] as SplitGroup[]).map((sp) => (
                 <button
@@ -597,7 +606,7 @@ export function RutinaScreen({ store, onStartDay }: RutinaScreenProps) {
                   className={`chip ${newDaySplit === sp ? 'active' : ''}`}
                   onClick={() => setNewDaySplit(sp)}
                 >
-                  {sp === 'upper' ? 'Tren superior' : sp === 'lower' ? 'Tren inferior' : 'Mixto'}
+                  {t.split[sp]}
                 </button>
               ))}
             </div>
@@ -608,32 +617,39 @@ export function RutinaScreen({ store, onStartDay }: RutinaScreenProps) {
             disabled={!newDayName.trim()}
             onClick={handleAddDay}
           >
-            Agregar día
+            {ru.addDay}
           </button>
         </div>
       </BottomSheet>
 
       {/* SHEET: NUEVA RUTINA */}
       <BottomSheet
+        closeLabel={t.common.close}
         open={showNewRoutineSheet}
-        title="Nueva rutina"
+        title={ru.newRoutineTitle}
         onClose={() => setShowNewRoutineSheet(false)}
       >
         <div className="stack-sm">
           <div className="stack-xs">
-            <label className="section-label">Nombre</label>
+            <label className="section-label" htmlFor="new-routine-name">
+              {t.common.name}
+            </label>
             <input
+              id="new-routine-name"
               className="input"
-              placeholder="Ej. Mesociclo enero 2027"
+              placeholder={ru.routinePlaceholder}
               value={newRoutineName}
               onChange={(e) => setNewRoutineName(e.target.value)}
             />
           </div>
           <div className="stack-xs">
-            <label className="section-label">Descripción</label>
+            <label className="section-label" htmlFor="new-routine-description">
+              {ru.description}
+            </label>
             <input
+              id="new-routine-description"
               className="input"
-              placeholder="Ej. 4 días Upper / Lower"
+              placeholder={ru.descriptionPlaceholder}
               value={newRoutineDesc}
               onChange={(e) => setNewRoutineDesc(e.target.value)}
             />
@@ -644,7 +660,7 @@ export function RutinaScreen({ store, onStartDay }: RutinaScreenProps) {
             disabled={!newRoutineName.trim()}
             onClick={handleCreateRoutine}
           >
-            Crear rutina
+            {ru.createRoutine}
           </button>
         </div>
       </BottomSheet>
