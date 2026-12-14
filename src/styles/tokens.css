@@ -1,223 +1,186 @@
-/* Design tokens — tema "crystal leaf" (vidrio claro con verde hoja), inspirado en FractaChain.
-   :root es el tema claro (por defecto); html.dark es la variante oscura.
-   El tema lo aplica un script en index.html antes del primer pintado (ver src/theme.ts).
-   Contrastes (WCAG AA) calculados contra el peor fondo de vidrio de cada tema:
-   claro #d9eecf, oscuro #252a25. */
+/* Design tokens — sistema "oncopath" de FractaChain (rama macroupdate, rediseño del 30/10/2026):
+   claro y aireado, cielo → durazno → manteca, tinta navy, Inter Tight, numerales grandes y livianos.
+   Los colores base son tripletes RGB (se usan como rgb(var(--sky) / 0.3)).
+   :root es el tema claro; html.dark es un set propio (no una inversión). El tema lo aplica un
+   script en index.html antes del primer pintado (ver src/theme.ts).
+   Más abajo, los nombres semánticos que usan las pantallas apuntan a esta paleta. */
 
 :root {
   color-scheme: light;
 
-  /* Paleta base (hoja) */
-  --leaf-50: #f4fbf0;
-  --leaf-100: #e4f3db;
-  --leaf-200: #cfe8c4;
-  --leaf-400: #8fcb7a;
-  --leaf-accent: #6fa85c;
-  --lcd-green: #b8f0a4;
-  --lcd-green-deep: #7ed86a;
+  /* ---------- Paleta (canales RGB) ---------- */
+  --canvas: 243 246 249;
+  --surface: 255 255 255;
+  --surface-2: 247 249 252;
+  --line: 228 233 241;
+  --line-strong: 205 214 228;
+  --ink: 14 31 61;
+  --ink-2: 70 85 112;
+  --muted: 104 117 140;
+  --navy: 14 31 61;
+  --navy-ink: 255 255 255;
+  --sky: 108 196 245;
+  --sky-strong: 42 138 224;
+  --sky-soft: 225 242 253;
+  --peach: 247 196 160;
+  --peach-soft: 253 236 224;
+  --butter: 251 222 128;
+  --butter-soft: 253 244 207;
+  --good: 21 122 64;
+  --good-soft: 222 247 232;
+  --warn: 150 92 0;
+  --warn-soft: 254 241 199;
+  --bad: 185 38 38;
+  --bad-soft: 254 228 228;
+  --viz-1: 42 138 224;
+  --viz-2: 235 122 60;
+  --viz-3: 27 175 122;
+  --viz-4: 122 98 216;
+  /* Texto sobre manteca/durazno: siempre navy (los pasteles siguen claros en oscuro). */
+  --on-pastel: 14 31 61;
 
-  /* Fondo ambiental (lo pinta CrystalBackdrop) */
-  --bg-canvas: #ffffff;
-  --blob-1: #cfe8c4;
-  --blob-2: #d9f0cf;
-  --blob-3: #b7d9a8;
-  --blob-4: #eaf6e4;
-  --sheen-line: rgba(184, 240, 164, 0.12);
-  --sheen-glow: rgba(255, 255, 255, 0.85);
+  --panel-gradient: linear-gradient(180deg, #63bff6 0%, #a8daf9 26%, #e3e6ee 50%, #f8cfae 76%, #fbe29c 100%);
+  --bar-gradient: linear-gradient(180deg, #4fb4f2 0%, #a6d8f7 52%, #f7c9a4 82%, #fbdc8f 100%);
+  --atmosphere:
+    radial-gradient(60rem 28rem at 12% -6%, rgb(108 196 245 / 0.32), transparent 70%),
+    radial-gradient(48rem 26rem at 96% 108%, rgb(247 196 160 / 0.34), transparent 70%),
+    radial-gradient(30rem 18rem at 70% 0%, rgb(251 222 128 / 0.14), transparent 70%);
 
-  /* Superficies de vidrio "crystal" */
-  --crystal-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.74), rgba(232, 248, 224, 0.46));
-  --crystal-bg-strong: linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(236, 249, 229, 0.78));
-  --crystal-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 18px 40px -28px rgba(70, 130, 50, 0.45);
-  --glass-bg: rgba(255, 255, 255, 0.66);
-  --glass-bg-strong: rgba(250, 254, 247, 0.86);
-  --glass-bg-soft: rgba(255, 255, 255, 0.5);
-  --glass-bg-hover: rgba(255, 255, 255, 0.78);
-  --glass-border: rgba(140, 190, 120, 0.35);
-  --glass-border-strong: rgba(126, 196, 110, 0.55);
-  --glass-highlight: rgba(255, 255, 255, 0.85);
-  --glass-blur: 22px;
-  --glass-blur-heavy: 26px;
+  --shadow-card: 0 1px 2px rgb(var(--ink) / 0.04), 0 12px 32px -24px rgb(var(--ink) / 0.18);
+  --shadow-lift: 0 2px 4px rgb(var(--ink) / 0.05), 0 18px 40px -22px rgb(var(--ink) / 0.28);
 
-  /* Superficies sólidas de alto contraste (números de peso y reps: legibles en el gimnasio).
-     Claro: panel LCD verde sólido con dígitos verde muy oscuro (12.5:1). */
-  --solid-surface: linear-gradient(180deg, #d4f6c4 0%, #b8f0a4 55%, #a6e891 100%);
-  --solid-surface-flat: #b8f0a4;
-  --solid-border: #7ec46e;
-  --solid-text: #10240c;
-  --solid-text-muted: #2c4a24;
-  --solid-inset: inset 0 1px 0 rgba(255, 255, 255, 0.8), inset 0 -6px 14px rgba(80, 150, 60, 0.18);
-  /* Botones de número (+/-, 1..10): sólidos blancos con borde verde */
-  --solid-btn-bg: #ffffff;
-  --solid-btn-border: rgba(110, 170, 92, 0.6);
-  --solid-btn-text: #10240c;
-  /* Campos de texto */
-  --input-bg: #ffffff;
-  --input-border: rgba(110, 170, 92, 0.55);
+  /* ---------- Nombres semánticos (los usan las pantallas) ---------- */
+  --bg-canvas: rgb(var(--canvas));
+
+  /* Superficies: cards blancas con línea fina (ya no hay vidrio) */
+  --glass-bg: rgb(var(--surface));
+  --glass-bg-strong: rgb(var(--surface));
+  --glass-bg-soft: rgb(var(--surface-2));
+  --glass-bg-hover: rgb(var(--surface-2));
+  --glass-border: rgb(var(--line));
+  --glass-border-strong: rgb(var(--line-strong));
+  --glass-highlight: transparent;
+  --crystal-bg: rgb(var(--surface));
+  --crystal-bg-strong: rgb(var(--surface));
+  --crystal-shadow: var(--shadow-card);
+  --shadow-glass: var(--shadow-card);
+
+  /* Números de peso y reps: panel sólido de alto contraste (tinta navy sobre blanco, 16:1) */
+  --solid-surface: rgb(var(--surface));
+  --solid-surface-flat: rgb(var(--surface));
+  --solid-border: rgb(var(--line-strong));
+  --solid-text: rgb(var(--ink));
+  --solid-text-muted: rgb(var(--ink-2));
+  --solid-inset: none;
+  --solid-btn-bg: rgb(var(--surface));
+  --solid-btn-border: rgb(var(--line-strong));
+  --solid-btn-text: rgb(var(--ink));
+  --input-bg: rgb(var(--surface));
+  --input-border: rgb(var(--line));
 
   /* Texto */
-  --text-primary: #111a0f;
-  --text-secondary: #33432e;
-  --text-muted: #4d5e47;
-  --title-color: #3d8f33;
-  --title-glow: 0 0 12px rgba(78, 167, 67, 0.22);
+  --text-primary: rgb(var(--ink));
+  --text-secondary: rgb(var(--ink-2));
+  --text-muted: rgb(var(--muted));
+  --title-color: rgb(var(--ink));
+  --title-glow: none;
 
-  /* Acentos */
-  --accent-primary: #2a7023;
-  --accent-primary-strong: #1f5a19;
-  --accent-secondary: #1f6b5e;
-  --accent-soft-bg: rgba(184, 240, 164, 0.42);
-  --accent-gradient: linear-gradient(180deg, #d8f7c8 0%, #9ee087 45%, #b8f0a4 100%);
-  --on-accent: #10240c;
-  --accent-glow: 0 10px 24px -14px rgba(80, 140, 50, 0.6);
-  --progress-fill: linear-gradient(90deg, #6fa85c, #3d8f33);
-  --progress-track: rgba(70, 120, 55, 0.14);
+  /* Acentos: el primario es navy; el cielo es el acento suave */
+  --accent-primary: rgb(var(--sky-strong));
+  --accent-primary-strong: rgb(var(--navy));
+  --accent-secondary: rgb(var(--sky-strong));
+  --accent-soft-bg: rgb(var(--sky-soft));
+  --accent-gradient: rgb(var(--navy));
+  --on-accent: rgb(var(--navy-ink));
+  --accent-glow: none;
+  --progress-fill: linear-gradient(90deg, rgb(var(--sky-strong)), rgb(var(--sky)));
+  --progress-track: rgb(var(--sky-soft));
 
-  /* Botones LCD */
-  --lcd-btn-bg: linear-gradient(180deg, #d8f7c8 0%, #9ee087 45%, #b8f0a4 100%);
-  --lcd-btn-border: rgba(110, 180, 92, 0.75);
-  --lcd-btn-text: #10240c;
-  --lcd-btn-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 -8px 16px rgba(126, 180, 100, 0.22),
-    0 10px 24px -16px rgba(80, 140, 50, 0.65);
-  --lcd-ghost-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.78), rgba(230, 248, 222, 0.45));
-  --lcd-ghost-bg-hover: linear-gradient(180deg, rgba(255, 255, 255, 0.95), rgba(220, 244, 210, 0.6));
-  --lcd-ghost-text: #2a3d22;
-  --lcd-scanline: rgba(255, 255, 255, 0.16);
+  /* Estados (siempre ícono + texto, nunca solo color) */
+  --success: rgb(var(--good));
+  --success-bg: rgb(var(--good-soft));
+  --success-border: rgb(var(--good) / 0.25);
+  --warning: rgb(var(--warn));
+  --warning-bg: rgb(var(--warn-soft));
+  --warning-border: rgb(var(--warn) / 0.25);
+  --danger: rgb(var(--bad));
+  --danger-bg: rgb(var(--bad-soft));
+  --danger-border: rgb(var(--bad) / 0.25);
+  --info: rgb(var(--ink));
+  --info-bg: rgb(var(--sky-soft));
+  --info-border: rgb(var(--sky) / 0.45);
 
-  /* Estados semánticos */
-  --success: #256b2a;
-  --success-bg: rgba(126, 216, 106, 0.2);
-  --success-border: rgba(60, 150, 60, 0.45);
-
-  --warning: #8a5300;
-  --warning-bg: rgba(251, 191, 36, 0.18);
-  --warning-border: rgba(200, 140, 20, 0.5);
-
-  --danger: #b3261e;
-  --danger-bg: rgba(244, 63, 94, 0.1);
-  --danger-border: rgba(200, 50, 60, 0.42);
-
-  --info: #1f5a19;
-  --info-bg: rgba(184, 240, 164, 0.4);
-  --info-border: rgba(110, 180, 92, 0.6);
-
-  /* Gráficos */
-  --chart-1: #3d8f33;
-  --chart-2: #1f7a6b;
-  --chart-amber: #b7791f;
-  --chart-pink: #c2417f;
-  --chart-green: #2f8a4c;
-  --chart-grid: rgba(60, 100, 50, 0.16);
-  --chart-text: #4d5e47;
-  --chart-value: #111a0f;
-  --chart-dot: #ffffff;
+  /* Gráficos (slots categóricos fijos) */
+  --chart-1: rgb(var(--viz-1));
+  --chart-2: rgb(var(--viz-2));
+  --chart-amber: rgb(var(--viz-2));
+  --chart-pink: rgb(var(--viz-4));
+  --chart-green: rgb(var(--viz-3));
+  --chart-grid: rgb(var(--ink) / 0.08);
+  --chart-text: rgb(var(--muted));
+  --chart-value: rgb(var(--ink));
+  --chart-dot: rgb(var(--surface));
 
   /* Capas */
-  --sheet-bg: rgba(250, 254, 247, 0.97);
-  --sheet-scrim: rgba(24, 44, 18, 0.32);
-  --sheet-handle: rgba(40, 70, 30, 0.22);
-  --pill-bg: rgba(255, 255, 255, 0.82);
+  --sheet-bg: rgb(var(--surface));
+  --sheet-scrim: rgb(var(--ink) / 0.32);
+  --sheet-handle: rgb(var(--ink) / 0.18);
+  --pill-bg: rgb(var(--surface));
+  --shadow-sheet: 0 -16px 40px rgb(var(--ink) / 0.14);
 
-  /* Radios y espaciado */
+  /* Radios */
   --radius-sm: 10px;
-  --radius-md: 16px;
-  --radius-lg: 22px;
+  --radius-md: 14px;
+  --radius-lg: 20px; /* card: 1.25rem */
   --radius-pill: 999px;
 
-  /* Sombras */
-  --shadow-glass: var(--crystal-shadow);
-  --shadow-sheet: 0 -16px 40px rgba(40, 80, 30, 0.18);
-
-  /* Tipografía */
-  --font-sans: 'Lato', 'Helvetica Neue', Arial, sans-serif;
-  --font-lcd: 'Share Tech Mono', 'SF Mono', ui-monospace, monospace;
-  --font-serif: 'Source Serif 4', Georgia, serif;
-  --nav-height: 74px;
+  /* Tipografía: una sola sans. --font-lcd y --font-serif quedan como alias. */
+  --font-sans: 'Inter Tight', Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-lcd: var(--font-sans);
+  --font-serif: var(--font-sans);
+  --nav-height: 68px;
 }
 
 html.dark {
   color-scheme: dark;
 
-  --bg-canvas: #09090b;
-  --sheen-line: rgba(184, 240, 164, 0.05);
-  --sheen-glow: rgba(255, 255, 255, 0.04);
+  --canvas: 8 13 24;
+  --surface: 16 24 40;
+  --surface-2: 21 31 50;
+  --line: 36 49 73;
+  --line-strong: 55 71 100;
+  --ink: 233 239 249;
+  --ink-2: 178 191 212;
+  --muted: 139 153 178;
+  --navy: 226 235 250;
+  --navy-ink: 8 13 24;
+  --sky: 86 172 236;
+  --sky-strong: 58 142 230;
+  --sky-soft: 20 44 74;
+  --peach: 214 150 112;
+  --peach-soft: 60 40 32;
+  --butter: 232 200 98;
+  --butter-soft: 58 48 18;
+  --good: 74 214 128;
+  --good-soft: 18 52 36;
+  --warn: 240 196 70;
+  --warn-soft: 58 46 12;
+  --bad: 248 120 120;
+  --bad-soft: 66 26 30;
+  --viz-1: 58 142 230;
+  --viz-2: 217 95 38;
+  --viz-3: 25 158 112;
+  --viz-4: 139 123 230;
+  --on-pastel: 8 13 24;
 
-  --crystal-bg: linear-gradient(180deg, rgba(28, 32, 28, 0.86), rgba(14, 18, 14, 0.72));
-  --crystal-bg-strong: linear-gradient(180deg, rgba(30, 35, 30, 0.94), rgba(16, 20, 16, 0.9));
-  --crystal-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 18px 40px -28px rgba(0, 0, 0, 0.7);
-  --glass-bg: rgba(24, 28, 24, 0.8);
-  --glass-bg-strong: rgba(18, 22, 18, 0.9);
-  --glass-bg-soft: rgba(255, 255, 255, 0.04);
-  --glass-bg-hover: rgba(255, 255, 255, 0.08);
-  --glass-border: rgba(140, 190, 120, 0.22);
-  --glass-border-strong: rgba(150, 200, 130, 0.32);
-  --glass-highlight: rgba(255, 255, 255, 0.06);
+  --panel-gradient: linear-gradient(180deg, #11426b 0%, #1a3a5c 34%, #2a2f45 58%, #4a3427 82%, #4d3f18 100%);
+  --bar-gradient: linear-gradient(180deg, #57b0f0 0%, #3d7fb8 50%, #b07a58 82%, #c9a24a 100%);
+  --atmosphere:
+    radial-gradient(60rem 28rem at 12% -6%, rgb(58 142 230 / 0.2), transparent 70%),
+    radial-gradient(48rem 26rem at 96% 108%, rgb(214 150 112 / 0.14), transparent 70%);
 
-  /* Oscuro: panel casi negro con dígitos LCD verdes (14.8:1). */
-  --solid-surface: linear-gradient(180deg, #0f160e 0%, #070b07 100%);
-  --solid-surface-flat: #0a0f09;
-  --solid-border: rgba(126, 216, 106, 0.42);
-  --solid-text: #b8f0a4;
-  --solid-text-muted: #8fb886;
-  --solid-inset: inset 0 1px 0 rgba(184, 240, 164, 0.08), inset 0 0 18px rgba(126, 216, 106, 0.06);
-  --solid-btn-bg: #121812;
-  --solid-btn-border: rgba(126, 216, 106, 0.3);
-  --solid-btn-text: #f4f4f5;
-  --input-bg: #0e120e;
-  --input-border: rgba(140, 190, 120, 0.3);
-
-  --text-primary: #f4f4f5;
-  --text-secondary: #d4d8d0;
-  --text-muted: #a3ab9f;
-  --title-color: #7ed86a;
-  --title-glow: 0 0 16px rgba(126, 216, 106, 0.3);
-
-  --accent-primary: #8fcb7a;
-  --accent-primary-strong: #b8f0a4;
-  --accent-secondary: #6fd3c2;
-  --accent-soft-bg: rgba(126, 216, 106, 0.14);
-  --accent-glow: 0 10px 24px -14px rgba(126, 216, 106, 0.45);
-  --progress-fill: linear-gradient(90deg, #6fa85c, #7ed86a);
-  --progress-track: rgba(255, 255, 255, 0.08);
-
-  --lcd-btn-border: rgba(126, 216, 106, 0.7);
-  --lcd-btn-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), inset 0 -8px 16px rgba(60, 120, 40, 0.25),
-    0 10px 26px -14px rgba(126, 216, 106, 0.35);
-  --lcd-ghost-bg: linear-gradient(180deg, rgba(32, 40, 32, 0.75), rgba(18, 28, 18, 0.5));
-  --lcd-ghost-bg-hover: linear-gradient(180deg, rgba(40, 52, 40, 0.85), rgba(22, 34, 22, 0.6));
-  --lcd-ghost-text: #d7f0cc;
-  --lcd-scanline: rgba(255, 255, 255, 0.05);
-
-  --success: #5fd08a;
-  --success-bg: rgba(52, 211, 120, 0.14);
-  --success-border: rgba(95, 208, 138, 0.38);
-
-  --warning: #fbbf24;
-  --warning-bg: rgba(245, 158, 11, 0.16);
-  --warning-border: rgba(251, 191, 36, 0.4);
-
-  --danger: #fb7185;
-  --danger-bg: rgba(244, 63, 94, 0.15);
-  --danger-border: rgba(251, 113, 133, 0.42);
-
-  --info: #b8f0a4;
-  --info-bg: rgba(126, 216, 106, 0.14);
-  --info-border: rgba(126, 216, 106, 0.38);
-
-  --chart-1: #7ed86a;
-  --chart-2: #6fd3c2;
-  --chart-amber: #fbbf24;
-  --chart-pink: #f472b6;
-  --chart-green: #5fd08a;
-  --chart-grid: rgba(255, 255, 255, 0.09);
-  --chart-text: #a3ab9f;
-  --chart-value: #f4f4f5;
-  --chart-dot: #0a0f09;
-
-  --sheet-bg: rgba(16, 20, 16, 0.96);
-  --sheet-scrim: rgba(0, 0, 0, 0.66);
-  --sheet-handle: rgba(255, 255, 255, 0.22);
-  --pill-bg: rgba(14, 18, 14, 0.8);
-
-  --shadow-sheet: 0 -16px 40px rgba(0, 0, 0, 0.7);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3), 0 12px 32px -24px rgb(0 0 0 / 0.6);
+  --shadow-lift: 0 2px 4px rgb(0 0 0 / 0.35), 0 18px 40px -22px rgb(0 0 0 / 0.7);
+  --sheet-scrim: rgb(0 0 0 / 0.6);
+  --shadow-sheet: 0 -16px 40px rgb(0 0 0 / 0.6);
 }

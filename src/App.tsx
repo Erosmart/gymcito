@@ -241,7 +241,7 @@ export function App() {
               className={`nav-item ${isActive ? 'active' : ''}`}
               onClick={() => setActiveTab(id)}
             >
-              <Icon size={21} strokeWidth={isActive ? 2.4 : 1.9} />
+              <Icon size={18} strokeWidth={isActive ? 2.2 : 1.9} aria-hidden="true" />
               <span>{label}</span>
               {id === 'hoy' && store.activeSession && (
                 <span className="nav-live-dot" aria-label={nav.liveSession} />

@@ -1,5 +1,7 @@
 import {
+  ArrowRight,
   Bluetooth,
+  CalendarClock,
   Check,
   Dumbbell,
   Gauge,
@@ -11,6 +13,7 @@ import {
   Utensils,
   type LucideIcon,
 } from 'lucide-react';
+import { Gauge as KitGauge } from '../components/kit/Gauge';
 import { MiniChart } from '../components/MiniChart';
 import type { AppLanguage } from '../types/gym';
 import { COPY } from './copy';
@@ -64,26 +67,66 @@ export function LandingPage({ language, onToggleLanguage, onStart }: LandingPage
       </header>
 
       <main className="landing-main">
-        <section className="landing-hero">
-          <div className="landing-eyebrow">{t.hero.eyebrow}</div>
-          <h1>{t.hero.title}</h1>
-          <p className="landing-lead">{t.hero.subtitle}</p>
-          <div className="landing-hero-actions">
-            <button type="button" className="btn btn-lg btn-primary" onClick={onStart}>
-              {t.hero.primary}
-            </button>
-            <a className="btn btn-lg btn-glass" href="#mide">
-              {t.hero.secondary}
-            </a>
+        <section className="landing-hero" aria-labelledby="hero-title">
+          <div className="landing-hero-card glass-card">
+            <ul className="landing-chips">
+              <li className="badge badge-muted">{t.hero.eyebrow}</li>
+              <li className="badge badge-butter">{t.how.voiceTitle}</li>
+            </ul>
+            <h1 id="hero-title">{t.hero.title}</h1>
+            <p className="landing-lead">{t.hero.subtitle}</p>
+            <div className="landing-hero-actions">
+              <button type="button" className="btn btn-lg btn-primary" onClick={onStart}>
+                {t.hero.primary}
+                <ArrowRight size={16} aria-hidden="true" />
+              </button>
+              <a className="btn btn-lg btn-glass" href="#mide">
+                {t.hero.secondary}
+              </a>
+            </div>
+            <dl className="landing-stats">
+              {t.hero.stats.map((s) => (
+                <div key={s.label} className="landing-stat">
+                  <dt className="numeral">{s.value}</dt>
+                  <dd>{s.label}</dd>
+                </div>
+              ))}
+            </dl>
           </div>
-          <dl className="landing-stats">
-            {t.hero.stats.map((s) => (
-              <div key={s.label} className="glass-soft landing-stat">
-                <dt>{s.value}</dt>
-                <dd>{s.label}</dd>
+
+          <aside className="gradient-panel landing-panel" aria-label={t.hero.panel.title}>
+            <header className="landing-panel-head">
+              <div>
+                <h2 className="landing-panel-title">{t.hero.panel.title}</h2>
+                <p className="landing-panel-sub">{t.hero.panel.subtitle}</p>
               </div>
-            ))}
-          </dl>
+              <span className="badge landing-panel-sample">{t.progress.sample}</span>
+            </header>
+            <KitGauge
+              value={3}
+              max={4}
+              display="3"
+              caption={t.hero.panel.gaugeCaption}
+              minLabel="0"
+              maxLabel="4"
+              ariaLabel={t.hero.panel.gaugeAria}
+            />
+            <dl className="stat-grid">
+              {t.hero.panel.stats.map((st) => (
+                <div key={st.label}>
+                  <dt>{st.label}</dt>
+                  <dd>
+                    <span className="numeral stat-value">{st.value}</span> <span className="stat-unit">{st.unit}</span>
+                  </dd>
+                  <dd className="stat-delta">{st.delta}</dd>
+                </div>
+              ))}
+            </dl>
+            <p className="panel-note">
+              <CalendarClock size={16} aria-hidden="true" />
+              {t.hero.panel.note}
+            </p>
+          </aside>
         </section>
 
         <section className="landing-section" id="mide" aria-labelledby="mide-title">
@@ -130,7 +173,10 @@ export function LandingPage({ language, onToggleLanguage, onStart }: LandingPage
             <div>
               <div className="landing-card-head">
                 <h3>{t.how.voiceTitle}</h3>
-                <span className="chip tone-warning">{t.measures.soon}</span>
+                <span className="badge badge-success">
+                  <Check size={12} aria-hidden="true" />
+                  {t.how.voiceBadge}
+                </span>
               </div>
               <p>{t.how.voiceText}</p>
             </div>
@@ -145,7 +191,7 @@ export function LandingPage({ language, onToggleLanguage, onStart }: LandingPage
             <figure className="glass-card landing-chart">
               <figcaption className="landing-card-head">
                 <span className="row-center font-bold text-sm">
-                  <TrendingUp size={16} color="var(--accent-primary)" aria-hidden="true" />
+                  <TrendingUp size={16} aria-hidden="true" />
                   {t.progress.chartTitle}
                 </span>
                 <span className="badge badge-muted">{t.progress.sample}</span>
@@ -183,7 +229,7 @@ export function LandingPage({ language, onToggleLanguage, onStart }: LandingPage
                     <span className="landing-icon" aria-hidden="true">
                       <Icon size={20} />
                     </span>
-                    <span className="chip tone-warning">{t.measures.soon}</span>
+                    <span className="badge badge-info">{t.measures.soon}</span>
                   </div>
                   <h3>{item.title}</h3>
                   <p>{item.text}</p>
@@ -220,7 +266,7 @@ export function LandingPage({ language, onToggleLanguage, onStart }: LandingPage
             <Github size={16} aria-hidden="true" /> {t.footer.repo}
           </a>
           <span className="landing-footer-soon">
-            {t.footer.article} <span className="chip tone-warning">{t.measures.soon}</span>
+            {t.footer.article} <span className="badge badge-info">{t.measures.soon}</span>
           </span>
         </div>
         <p>{t.footer.credit}</p>

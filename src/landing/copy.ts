@@ -16,6 +16,19 @@ export const COPY = {
         'Gymcito registra cada serie, cuánto te costó, tu peso, tus medidas y tu proteína del día, y te dice con qué peso arrancar la próxima vez.',
       primary: 'Empezar ahora',
       secondary: 'Ver qué mide',
+      panel: {
+        title: 'Tu semana',
+        subtitle: 'Así se ve Gymcito por dentro',
+        gaugeCaption: 'sesiones de 4',
+        gaugeAria: '3 de 4 sesiones de la semana hechas (datos de ejemplo)',
+        stats: [
+          { label: 'Sentadilla', value: '82,5', unit: 'kg', delta: '+2,5 kg vs. la anterior' },
+          { label: 'Esfuerzo medio', value: '7,5', unit: 'de 10', delta: 'Zona de progreso' },
+          { label: 'Proteína hoy', value: '128', unit: 'g', delta: 'Faltan 22 g' },
+          { label: 'Peso corporal', value: '74,2', unit: 'kg', delta: '−0,4 kg en 2 semanas' },
+        ],
+        note: 'Próxima: Inferior B · 4 ejercicios',
+      },
       stats: [
         { value: '1 toque', label: 'para repetir tu última serie' },
         { value: '1 a 10', label: 'escala de esfuerzo por ejercicio' },
@@ -127,11 +140,12 @@ export const COPY = {
         },
       ],
       voiceTitle: 'Asistente por voz',
+      voiceBadge: 'Nuevo',
       voiceText:
-        'Decile “hice 3 de 12 con 80 en la prensa” y lo anota. También te avisa qué tener en cuenta antes de empezar.',
+        'Tocá el micrófono y hablá: te saluda, te dice qué ejercicio sigue y con cuánto peso, y anota lo que le contás (“hice 12 con 80”). Te pregunta el esfuerzo si te lo olvidás. Necesita cuenta.',
     },
     cta: {
-      title: 'Empezá hoy. Tus datos quedan en tu teléfono.',
+      title: 'Empezá hoy. Tus datos se guardan en tu teléfono y, con tu cuenta, también en la nube.',
       button: 'Crear mi perfil',
     },
     onboarding: {
@@ -164,6 +178,19 @@ export const COPY = {
         'Gymcito logs every set, how hard it felt, your body weight, your measurements and your daily protein, then tells you what weight to start with next time.',
       primary: 'Get started',
       secondary: 'See what it tracks',
+      panel: {
+        title: 'Your week',
+        subtitle: 'What Gymcito looks like inside',
+        gaugeCaption: 'sessions of 4',
+        gaugeAria: '3 of 4 sessions done this week (sample data)',
+        stats: [
+          { label: 'Squat', value: '82.5', unit: 'kg', delta: '+2.5 kg vs. last time' },
+          { label: 'Average effort', value: '7.5', unit: 'of 10', delta: 'Progress zone' },
+          { label: 'Protein today', value: '128', unit: 'g', delta: '22 g to go' },
+          { label: 'Body weight', value: '74.2', unit: 'kg', delta: '−0.4 kg in 2 weeks' },
+        ],
+        note: 'Next: Lower B · 4 exercises',
+      },
       stats: [
         { value: '1 tap', label: 'to repeat your last set' },
         { value: '1 to 10', label: 'effort scale per exercise' },
@@ -275,11 +302,12 @@ export const COPY = {
         },
       ],
       voiceTitle: 'Voice assistant',
+      voiceBadge: 'New',
       voiceText:
-        'Say “3 sets of 12 at 80 on the leg press” and it logs them. It also tells you what to keep in mind before you start.',
+        'Tap the mic and talk: it greets you, tells you the next exercise and the weight, and logs what you say (“12 reps at 80”). It asks for your effort if you forget. Needs an account.',
     },
     cta: {
-      title: 'Start today. Your data stays on your phone.',
+      title: 'Start today. Your data is saved on your phone and, with an account, in the cloud too.',
       button: 'Create my profile',
     },
     onboarding: {

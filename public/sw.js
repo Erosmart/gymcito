@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gymcito-offline-v3';
+const CACHE_NAME = 'gymcito-offline-v4';
 const CORE_URLS = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg'];
 
 // En la instalación se guarda el index y también los archivos de /assets que referencia

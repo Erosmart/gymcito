@@ -8,7 +8,7 @@ export type ThemePreference = 'light' | 'dark' | 'system';
 export const THEME_STORAGE_KEY = 'gymcito_theme';
 export const THEME_PREFERENCES: ThemePreference[] = ['light', 'dark', 'system'];
 
-const THEME_COLORS = { light: '#f4fbf0', dark: '#09090b' } as const;
+const THEME_COLORS = { light: '#f3f6f9', dark: '#080d18' } as const;
 const DARK_QUERY = '(prefers-color-scheme: dark)';
 
 export function getThemePreference(): ThemePreference {
