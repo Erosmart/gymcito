@@ -153,7 +153,7 @@ export function LandingPage({ language, onToggleLanguage, onStart }: LandingPage
               <MiniChart
                 points={[...t.progress.points]}
                 unit="kg"
-                accentColor="#818cf8"
+                accentColor="var(--chart-1)"
                 ariaLabel={`${t.progress.chartTitle} (${t.progress.sample}): ${t.progress.points
                   .map((pt) => `${pt.label} ${pt.value} kg`)
                   .join(', ')}`}

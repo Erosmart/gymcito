@@ -44,3 +44,7 @@ Abrí Claude Code en `D:\gymcito` y usá prompts como:
 - "Leé docs/00-EMPEZAR-ACA.md y desplegá la app a preview en Amplify."
 - "Seguí docs/03-BACKEND-AMPLIFY.md: agregá el backend con login por email y la tabla profiles."
 - "Hacé el punto 2 de docs/02-FRONTEND-PENDIENTE.md."
+
+## Plan vigente para la voz
+
+`09-PLAN-COACH-CONVERSACIONAL.md` reemplaza a `04-VOZ-Y-ASISTENTE.md`: la voz ya está implementada con ElevenLabs y ese plan dice cómo pasar de anotador a coach.

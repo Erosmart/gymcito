@@ -1,53 +1,122 @@
-/* Design tokens — base oscura glassmorphism.
-   Organizado en variables semánticas para facilitar futuras extensiones visuales sin hardcodear colores. */
+/* Design tokens — tema "crystal leaf" (vidrio claro con verde hoja), inspirado en FractaChain.
+   :root es el tema claro (por defecto); html.dark es la variante oscura.
+   El tema lo aplica un script en index.html antes del primer pintado (ver src/theme.ts).
+   Contrastes (WCAG AA) calculados contra el peor fondo de vidrio de cada tema:
+   claro #d9eecf, oscuro #252a25. */
 
 :root {
-  /* Fondo ambiental */
-  --bg-canvas: #060913;
-  --bg-orb-1: rgba(56, 189, 248, 0.16);
-  --bg-orb-2: rgba(99, 102, 241, 0.18);
-  --bg-orb-3: rgba(16, 185, 129, 0.11);
+  color-scheme: light;
 
-  /* Superficies de vidrio esmerilado */
-  --glass-bg: rgba(17, 24, 42, 0.62);
-  --glass-bg-strong: rgba(15, 23, 42, 0.82);
-  --glass-bg-soft: rgba(255, 255, 255, 0.05);
-  --glass-border: rgba(255, 255, 255, 0.11);
-  --glass-border-strong: rgba(255, 255, 255, 0.2);
-  --glass-highlight: rgba(255, 255, 255, 0.08);
-  --glass-blur: 18px;
+  /* Paleta base (hoja) */
+  --leaf-50: #f4fbf0;
+  --leaf-100: #e4f3db;
+  --leaf-200: #cfe8c4;
+  --leaf-400: #8fcb7a;
+  --leaf-accent: #6fa85c;
+  --lcd-green: #b8f0a4;
+  --lcd-green-deep: #7ed86a;
+
+  /* Fondo ambiental (lo pinta CrystalBackdrop) */
+  --bg-canvas: #ffffff;
+  --blob-1: #cfe8c4;
+  --blob-2: #d9f0cf;
+  --blob-3: #b7d9a8;
+  --blob-4: #eaf6e4;
+  --sheen-line: rgba(184, 240, 164, 0.12);
+  --sheen-glow: rgba(255, 255, 255, 0.85);
+
+  /* Superficies de vidrio "crystal" */
+  --crystal-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.74), rgba(232, 248, 224, 0.46));
+  --crystal-bg-strong: linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(236, 249, 229, 0.78));
+  --crystal-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 18px 40px -28px rgba(70, 130, 50, 0.45);
+  --glass-bg: rgba(255, 255, 255, 0.66);
+  --glass-bg-strong: rgba(250, 254, 247, 0.86);
+  --glass-bg-soft: rgba(255, 255, 255, 0.5);
+  --glass-bg-hover: rgba(255, 255, 255, 0.78);
+  --glass-border: rgba(140, 190, 120, 0.35);
+  --glass-border-strong: rgba(126, 196, 110, 0.55);
+  --glass-highlight: rgba(255, 255, 255, 0.85);
+  --glass-blur: 22px;
   --glass-blur-heavy: 26px;
 
-  /* Superficies sólidas de alto contraste (números de peso y reps para leer bien en el gimnasio) */
-  --solid-surface: #0b1120;
-  --solid-surface-elevated: #111a2e;
-  --solid-border: rgba(148, 163, 184, 0.34);
-  --solid-text: #ffffff;
+  /* Superficies sólidas de alto contraste (números de peso y reps: legibles en el gimnasio).
+     Claro: panel LCD verde sólido con dígitos verde muy oscuro (12.5:1). */
+  --solid-surface: linear-gradient(180deg, #d4f6c4 0%, #b8f0a4 55%, #a6e891 100%);
+  --solid-surface-flat: #b8f0a4;
+  --solid-border: #7ec46e;
+  --solid-text: #10240c;
+  --solid-text-muted: #2c4a24;
+  --solid-inset: inset 0 1px 0 rgba(255, 255, 255, 0.8), inset 0 -6px 14px rgba(80, 150, 60, 0.18);
+  /* Botones de número (+/-, 1..10): sólidos blancos con borde verde */
+  --solid-btn-bg: #ffffff;
+  --solid-btn-border: rgba(110, 170, 92, 0.6);
+  --solid-btn-text: #10240c;
+  /* Campos de texto */
+  --input-bg: #ffffff;
+  --input-border: rgba(110, 170, 92, 0.55);
 
   /* Texto */
-  --text-primary: #f8fafc;
-  --text-secondary: #cbd5e1;
-  --text-muted: #94a3b8;
+  --text-primary: #111a0f;
+  --text-secondary: #33432e;
+  --text-muted: #4d5e47;
+  --title-color: #3d8f33;
+  --title-glow: 0 0 12px rgba(78, 167, 67, 0.22);
 
   /* Acentos */
-  --accent-primary: #38bdf8;
-  --accent-primary-strong: #0ea5e9;
-  --accent-secondary: #818cf8;
-  --accent-gradient: linear-gradient(135deg, #38bdf8 0%, #6366f1 100%);
-  --accent-glow: 0 8px 24px rgba(56, 189, 248, 0.28);
+  --accent-primary: #2a7023;
+  --accent-primary-strong: #1f5a19;
+  --accent-secondary: #1f6b5e;
+  --accent-soft-bg: rgba(184, 240, 164, 0.42);
+  --accent-gradient: linear-gradient(180deg, #d8f7c8 0%, #9ee087 45%, #b8f0a4 100%);
+  --on-accent: #10240c;
+  --accent-glow: 0 10px 24px -14px rgba(80, 140, 50, 0.6);
+  --progress-fill: linear-gradient(90deg, #6fa85c, #3d8f33);
+  --progress-track: rgba(70, 120, 55, 0.14);
+
+  /* Botones LCD */
+  --lcd-btn-bg: linear-gradient(180deg, #d8f7c8 0%, #9ee087 45%, #b8f0a4 100%);
+  --lcd-btn-border: rgba(110, 180, 92, 0.75);
+  --lcd-btn-text: #10240c;
+  --lcd-btn-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 -8px 16px rgba(126, 180, 100, 0.22),
+    0 10px 24px -16px rgba(80, 140, 50, 0.65);
+  --lcd-ghost-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.78), rgba(230, 248, 222, 0.45));
+  --lcd-ghost-bg-hover: linear-gradient(180deg, rgba(255, 255, 255, 0.95), rgba(220, 244, 210, 0.6));
+  --lcd-ghost-text: #2a3d22;
+  --lcd-scanline: rgba(255, 255, 255, 0.16);
 
   /* Estados semánticos */
-  --success: #34d399;
-  --success-bg: rgba(16, 185, 129, 0.16);
-  --success-border: rgba(52, 211, 153, 0.35);
+  --success: #256b2a;
+  --success-bg: rgba(126, 216, 106, 0.2);
+  --success-border: rgba(60, 150, 60, 0.45);
 
-  --warning: #fbbf24;
-  --warning-bg: rgba(245, 158, 11, 0.16);
-  --warning-border: rgba(251, 191, 36, 0.38);
+  --warning: #8a5300;
+  --warning-bg: rgba(251, 191, 36, 0.18);
+  --warning-border: rgba(200, 140, 20, 0.5);
 
-  --danger: #fb7185;
-  --danger-bg: rgba(244, 63, 94, 0.16);
-  --danger-border: rgba(251, 113, 133, 0.42);
+  --danger: #b3261e;
+  --danger-bg: rgba(244, 63, 94, 0.1);
+  --danger-border: rgba(200, 50, 60, 0.42);
+
+  --info: #1f5a19;
+  --info-bg: rgba(184, 240, 164, 0.4);
+  --info-border: rgba(110, 180, 92, 0.6);
+
+  /* Gráficos */
+  --chart-1: #3d8f33;
+  --chart-2: #1f7a6b;
+  --chart-amber: #b7791f;
+  --chart-pink: #c2417f;
+  --chart-green: #2f8a4c;
+  --chart-grid: rgba(60, 100, 50, 0.16);
+  --chart-text: #4d5e47;
+  --chart-value: #111a0f;
+  --chart-dot: #ffffff;
+
+  /* Capas */
+  --sheet-bg: rgba(250, 254, 247, 0.97);
+  --sheet-scrim: rgba(24, 44, 18, 0.32);
+  --sheet-handle: rgba(40, 70, 30, 0.22);
+  --pill-bg: rgba(255, 255, 255, 0.82);
 
   /* Radios y espaciado */
   --radius-sm: 10px;
@@ -56,10 +125,99 @@
   --radius-pill: 999px;
 
   /* Sombras */
-  --shadow-glass: 0 12px 32px rgba(2, 6, 23, 0.48), inset 0 1px 0 var(--glass-highlight);
-  --shadow-sheet: 0 -16px 40px rgba(2, 6, 23, 0.7);
+  --shadow-glass: var(--crystal-shadow);
+  --shadow-sheet: 0 -16px 40px rgba(40, 80, 30, 0.18);
 
   /* Tipografía */
-  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-sans: 'Lato', 'Helvetica Neue', Arial, sans-serif;
+  --font-lcd: 'Share Tech Mono', 'SF Mono', ui-monospace, monospace;
+  --font-serif: 'Source Serif 4', Georgia, serif;
   --nav-height: 74px;
+}
+
+html.dark {
+  color-scheme: dark;
+
+  --bg-canvas: #09090b;
+  --sheen-line: rgba(184, 240, 164, 0.05);
+  --sheen-glow: rgba(255, 255, 255, 0.04);
+
+  --crystal-bg: linear-gradient(180deg, rgba(28, 32, 28, 0.86), rgba(14, 18, 14, 0.72));
+  --crystal-bg-strong: linear-gradient(180deg, rgba(30, 35, 30, 0.94), rgba(16, 20, 16, 0.9));
+  --crystal-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 18px 40px -28px rgba(0, 0, 0, 0.7);
+  --glass-bg: rgba(24, 28, 24, 0.8);
+  --glass-bg-strong: rgba(18, 22, 18, 0.9);
+  --glass-bg-soft: rgba(255, 255, 255, 0.04);
+  --glass-bg-hover: rgba(255, 255, 255, 0.08);
+  --glass-border: rgba(140, 190, 120, 0.22);
+  --glass-border-strong: rgba(150, 200, 130, 0.32);
+  --glass-highlight: rgba(255, 255, 255, 0.06);
+
+  /* Oscuro: panel casi negro con dígitos LCD verdes (14.8:1). */
+  --solid-surface: linear-gradient(180deg, #0f160e 0%, #070b07 100%);
+  --solid-surface-flat: #0a0f09;
+  --solid-border: rgba(126, 216, 106, 0.42);
+  --solid-text: #b8f0a4;
+  --solid-text-muted: #8fb886;
+  --solid-inset: inset 0 1px 0 rgba(184, 240, 164, 0.08), inset 0 0 18px rgba(126, 216, 106, 0.06);
+  --solid-btn-bg: #121812;
+  --solid-btn-border: rgba(126, 216, 106, 0.3);
+  --solid-btn-text: #f4f4f5;
+  --input-bg: #0e120e;
+  --input-border: rgba(140, 190, 120, 0.3);
+
+  --text-primary: #f4f4f5;
+  --text-secondary: #d4d8d0;
+  --text-muted: #a3ab9f;
+  --title-color: #7ed86a;
+  --title-glow: 0 0 16px rgba(126, 216, 106, 0.3);
+
+  --accent-primary: #8fcb7a;
+  --accent-primary-strong: #b8f0a4;
+  --accent-secondary: #6fd3c2;
+  --accent-soft-bg: rgba(126, 216, 106, 0.14);
+  --accent-glow: 0 10px 24px -14px rgba(126, 216, 106, 0.45);
+  --progress-fill: linear-gradient(90deg, #6fa85c, #7ed86a);
+  --progress-track: rgba(255, 255, 255, 0.08);
+
+  --lcd-btn-border: rgba(126, 216, 106, 0.7);
+  --lcd-btn-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), inset 0 -8px 16px rgba(60, 120, 40, 0.25),
+    0 10px 26px -14px rgba(126, 216, 106, 0.35);
+  --lcd-ghost-bg: linear-gradient(180deg, rgba(32, 40, 32, 0.75), rgba(18, 28, 18, 0.5));
+  --lcd-ghost-bg-hover: linear-gradient(180deg, rgba(40, 52, 40, 0.85), rgba(22, 34, 22, 0.6));
+  --lcd-ghost-text: #d7f0cc;
+  --lcd-scanline: rgba(255, 255, 255, 0.05);
+
+  --success: #5fd08a;
+  --success-bg: rgba(52, 211, 120, 0.14);
+  --success-border: rgba(95, 208, 138, 0.38);
+
+  --warning: #fbbf24;
+  --warning-bg: rgba(245, 158, 11, 0.16);
+  --warning-border: rgba(251, 191, 36, 0.4);
+
+  --danger: #fb7185;
+  --danger-bg: rgba(244, 63, 94, 0.15);
+  --danger-border: rgba(251, 113, 133, 0.42);
+
+  --info: #b8f0a4;
+  --info-bg: rgba(126, 216, 106, 0.14);
+  --info-border: rgba(126, 216, 106, 0.38);
+
+  --chart-1: #7ed86a;
+  --chart-2: #6fd3c2;
+  --chart-amber: #fbbf24;
+  --chart-pink: #f472b6;
+  --chart-green: #5fd08a;
+  --chart-grid: rgba(255, 255, 255, 0.09);
+  --chart-text: #a3ab9f;
+  --chart-value: #f4f4f5;
+  --chart-dot: #0a0f09;
+
+  --sheet-bg: rgba(16, 20, 16, 0.96);
+  --sheet-scrim: rgba(0, 0, 0, 0.66);
+  --sheet-handle: rgba(255, 255, 255, 0.22);
+  --pill-bg: rgba(14, 18, 14, 0.8);
+
+  --shadow-sheet: 0 -16px 40px rgba(0, 0, 0, 0.7);
 }

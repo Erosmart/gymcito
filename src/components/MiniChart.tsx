@@ -22,7 +22,7 @@ export function MiniChart({
   points,
   unit = '',
   height = 152,
-  accentColor = '#38bdf8',
+  accentColor = 'var(--chart-1)',
   referenceValue,
   referenceLabel,
   emptyText = 'Sin datos suficientes para graficar todavía.',
@@ -77,8 +77,8 @@ export function MiniChart({
       >
         <defs>
           <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={accentColor} stopOpacity="0.32" />
-            <stop offset="100%" stopColor={accentColor} stopOpacity="0.02" />
+            <stop offset="0%" style={{ stopColor: accentColor, stopOpacity: 0.32 }} />
+            <stop offset="100%" style={{ stopColor: accentColor, stopOpacity: 0.02 }} />
           </linearGradient>
         </defs>
 
@@ -93,14 +93,14 @@ export function MiniChart({
                 y1={y}
                 x2={width - padR}
                 y2={y}
-                stroke="rgba(255,255,255,0.09)"
+                stroke="var(--chart-grid)"
                 strokeDasharray="3 3"
               />
               <text
                 x={padL - 6}
                 y={y + 4}
                 textAnchor="end"
-                fill="#94a3b8"
+                fill="var(--chart-text)"
                 fontSize="10"
                 fontFamily="inherit"
               >
@@ -118,7 +118,7 @@ export function MiniChart({
               y1={getY(referenceValue)}
               x2={width - padR}
               y2={getY(referenceValue)}
-              stroke="#fbbf24"
+              stroke="var(--chart-amber)"
               strokeWidth="1.2"
               strokeDasharray="4 4"
             />
@@ -127,7 +127,7 @@ export function MiniChart({
                 x={width - padR}
                 y={Math.max(12, getY(referenceValue) - 5)}
                 textAnchor="end"
-                fill="#fbbf24"
+                fill="var(--chart-amber)"
                 fontSize="9.5"
                 fontWeight="600"
               >
@@ -160,14 +160,14 @@ export function MiniChart({
             idx === 0 || idx === points.length - 1 || idx % labelStride === 0;
           return (
             <g key={`${p.label}-${idx}`}>
-              <circle cx={x} cy={y} r="4.5" fill="#0b1120" stroke={accentColor} strokeWidth="2.5" />
+              <circle cx={x} cy={y} r="4.5" fill="var(--chart-dot)" stroke={accentColor} strokeWidth="2.5" />
               {showLabel && (
                 <>
                   <text
                     x={x}
                     y={Math.max(12, y - 9)}
                     textAnchor="middle"
-                    fill="#f8fafc"
+                    fill="var(--chart-value)"
                     fontSize="10"
                     fontWeight="700"
                   >
@@ -178,7 +178,7 @@ export function MiniChart({
                     x={x}
                     y={height - 6}
                     textAnchor="middle"
-                    fill="#94a3b8"
+                    fill="var(--chart-text)"
                     fontSize="9.5"
                   >
                     {p.label}

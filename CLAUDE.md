@@ -10,7 +10,10 @@ proteína). Se presenta al hackathon "Amplify Your Ideas" de AWS (entrega: 15/1/
 - Vite 6 + React 19 + TypeScript estricto. Sin router: `src/App.tsx` decide landing → onboarding → app.
 - Estado en `src/store/useGymStore.ts`, guardado en `localStorage` (todavía no hay backend).
 - Datos iniciales en `src/data/json/*.json`, un archivo por futura tabla.
-- Estilos: `src/styles/tokens.css` (variables) + `global.css`. Tema oscuro glassmorphism.
+- Estilos: `src/styles/tokens.css` (variables) + `global.css`. Tema claro "crystal leaf" (vidrio
+  claro con verde hoja, botones LCD; inspirado en FractaChain) con variante oscura en `html.dark`.
+  Preferencia en `localStorage` `gymcito_theme` (`src/theme.ts`, aplicada antes del pintado en
+  `index.html`); fondo decorativo en `src/components/CrystalBackdrop.tsx`, montado en `main.tsx`.
 - Despliegue: AWS Amplify Gen 3 (`amplify.jsonc`, CLI `aws amplifygen3`). Usá la skill `aws-amplify`
   de `.claude/skills/` para todo lo de Amplify; no mezcles comandos de Gen 2 (`npx ampx`).
 

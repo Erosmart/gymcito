@@ -473,7 +473,7 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
           <MiniChart
             points={selectedChartPoints}
             unit={chartMode === 'reps' ? '' : 'kg'}
-            accentColor={chartMode === '1rm' ? '#818cf8' : '#38bdf8'}
+            accentColor={chartMode === '1rm' ? 'var(--chart-2)' : 'var(--chart-1)'}
             emptyText={t.common.noChartData}
           />
         </div>
@@ -517,10 +517,10 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
             }
             accentColor={
               sessionChartMode === 'exhaustion'
-                ? '#fbbf24'
+                ? 'var(--chart-amber)'
                 : sessionChartMode === 'effort'
-                  ? '#f472b6'
-                  : '#34d399'
+                  ? 'var(--chart-pink)'
+                  : 'var(--chart-green)'
             }
             emptyText={t.common.noChartData}
           />

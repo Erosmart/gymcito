@@ -455,7 +455,7 @@ export function EjerciciosScreen({ store, language }: EjerciciosScreenProps) {
                 <MiniChart
                   points={chartPoints}
                   unit={chartMetric === 'reps' ? '' : 'kg'}
-                  accentColor={chartMetric === '1rm' ? '#818cf8' : '#38bdf8'}
+                  accentColor={chartMetric === '1rm' ? 'var(--chart-2)' : 'var(--chart-1)'}
                   emptyText={t.common.noChartData}
                 />
               </div>

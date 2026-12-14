@@ -20,24 +20,29 @@
 }
 
 .landing h1 {
-  font-size: clamp(2.1rem, 6.4vw, 3.6rem);
-  line-height: 1.05;
-  letter-spacing: -0.03em;
+  font-family: var(--font-serif);
+  font-optical-sizing: auto;
+  font-style: italic;
+  font-size: clamp(2.4rem, 7.2vw, 4rem);
+  line-height: 1.04;
+  letter-spacing: -0.015em;
   font-weight: 800;
+  color: var(--title-color);
+  text-shadow: var(--title-glow);
   text-wrap: balance;
 }
 
 .landing h2 {
   font-size: clamp(1.5rem, 4vw, 2.1rem);
   line-height: 1.15;
-  letter-spacing: -0.02em;
-  font-weight: 750;
+  letter-spacing: -0.015em;
+  font-weight: 900;
   text-wrap: balance;
 }
 
 .landing h3 {
-  font-size: 1.02rem;
-  font-weight: 700;
+  font-size: 1.05rem;
+  font-weight: 900;
 }
 
 .landing p {
@@ -56,8 +61,8 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  font-weight: 800;
-  font-size: 1.1rem;
+  font-weight: 900;
+  font-size: 1.15rem;
   letter-spacing: -0.01em;
 }
 
@@ -75,11 +80,17 @@
 }
 
 .landing-eyebrow {
-  color: var(--accent-primary);
-  font-weight: 700;
-  font-size: 0.82rem;
-  letter-spacing: 0.08em;
+  align-self: flex-start;
+  font-family: var(--font-lcd);
+  color: var(--on-accent);
+  font-size: 0.8rem;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
+  padding: 5px 12px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-gradient);
+  border: 1px solid var(--lcd-btn-border);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
 }
 
 .landing-lead {
@@ -111,9 +122,9 @@
 }
 
 .landing-stat dt {
-  font-size: 1.35rem;
-  font-weight: 800;
-  color: var(--solid-text);
+  font-family: var(--font-lcd);
+  font-size: 1.45rem;
+  color: var(--text-primary);
   font-variant-numeric: tabular-nums;
 }
 
@@ -157,9 +168,10 @@
   display: grid;
   place-items: center;
   border-radius: 12px;
-  background: var(--solid-surface-elevated);
-  border: 1px solid var(--solid-border);
-  color: var(--accent-primary);
+  background: var(--accent-gradient);
+  border: 1px solid var(--lcd-btn-border);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75), 0 8px 18px -12px rgba(80, 140, 50, 0.6);
+  color: var(--on-accent);
 }
 
 .landing-steps {
@@ -186,8 +198,10 @@
   place-items: center;
   border-radius: 50%;
   background: var(--accent-gradient);
-  color: #fff;
-  font-weight: 800;
+  border: 1px solid var(--lcd-btn-border);
+  color: var(--on-accent);
+  font-family: var(--font-lcd);
+  font-size: 1.05rem;
 }
 
 .landing-step p,

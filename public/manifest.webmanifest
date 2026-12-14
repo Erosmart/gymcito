@@ -4,8 +4,8 @@
   "description": "App local para registrar sesiones de gimnasio, pesos máximos, progreso y mediciones corporales.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#070b14",
-  "theme_color": "#070b14",
+  "background_color": "#f4fbf0",
+  "theme_color": "#f4fbf0",
   "lang": "es",
   "icons": [
     {

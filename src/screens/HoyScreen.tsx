@@ -1001,7 +1001,7 @@ export function HoyScreen({
                     padding: '12px 14px',
                     textAlign: 'left',
                     borderColor: isSelected ? 'var(--accent-primary)' : undefined,
-                    background: isSelected ? 'rgba(56, 189, 248, 0.14)' : undefined,
+                    background: isSelected ? 'var(--accent-soft-bg)' : undefined,
                   }}
                 >
                   <div className="row-between">
@@ -1033,7 +1033,7 @@ export function HoyScreen({
                 padding: '12px 14px',
                 textAlign: 'left',
                 borderColor: selectedDayId === 'libre' ? 'var(--accent-primary)' : undefined,
-                background: selectedDayId === 'libre' ? 'rgba(56, 189, 248, 0.14)' : undefined,
+                background: selectedDayId === 'libre' ? 'var(--accent-soft-bg)' : undefined,
               }}
             >
               <div className="row-between">
@@ -1275,7 +1275,7 @@ export function HoyScreen({
       </div>
 
       {/* PANEL INTERACTIVO GUIADO (SIN TECLADO) */}
-      <div className="glass-card stack-md" style={{ borderColor: 'rgba(56, 189, 248, 0.34)' }}>
+      <div className="glass-card stack-md" style={{ borderColor: 'var(--glass-border-strong)' }}>
         {/* PASO 1: ¿QUÉ HICISTE? */}
         {step === 'rate_effort' && pendingRating && (
           <div className="stack-md">
@@ -1611,7 +1611,7 @@ export function HoyScreen({
                       padding: '9px 11px',
                       textAlign: 'left',
                       borderColor: selected ? 'var(--accent-primary)' : undefined,
-                      background: selected ? 'rgba(56, 189, 248, 0.14)' : undefined,
+                      background: selected ? 'var(--accent-soft-bg)' : undefined,
                     }}
                     onClick={() =>
                       setCircuitSelection((prev) =>

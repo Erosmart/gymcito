@@ -3,9 +3,15 @@ import { createRoot } from 'react-dom/client';
 import './styles/tokens.css';
 import './styles/global.css';
 import App from './App';
+import { CrystalBackdrop } from './components/CrystalBackdrop';
+import { applyTheme, watchSystemTheme } from './theme';
+
+applyTheme();
+watchSystemTheme();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
+    <CrystalBackdrop />
     <App />
   </StrictMode>
 );

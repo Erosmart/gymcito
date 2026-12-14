@@ -36,9 +36,9 @@
   width: 72px;
   height: 72px;
   border-radius: var(--radius-pill);
-  border: 1px solid var(--glass-border-strong);
+  border: 1px solid var(--lcd-btn-border);
   background: var(--accent-gradient);
-  color: #fff;
+  color: var(--on-accent);
   display: grid;
   place-items: center;
   box-shadow: var(--accent-glow), var(--shadow-glass);
@@ -62,11 +62,11 @@
 }
 
 .voice-coach.is-listening .voice-coach__mic {
-  background: linear-gradient(135deg, #10b981 0%, #0ea5e9 100%);
+  background: linear-gradient(180deg, #c8f5b4 0%, #7ed86a 100%);
 }
 
 .voice-coach.is-speaking .voice-coach__mic {
-  background: linear-gradient(135deg, #818cf8 0%, #6366f1 100%);
+  background: linear-gradient(180deg, #c6f1e8 0%, #6fd3c2 100%);
 }
 
 .voice-coach__ring {
@@ -83,7 +83,7 @@
 }
 
 .voice-coach.is-speaking .voice-coach__ring {
-  border-color: rgba(129, 140, 248, 0.55);
+  border-color: rgba(111, 211, 194, 0.6);
   animation: voiceCoachPulse 0.9s ease-out infinite;
 }
 
@@ -94,7 +94,7 @@
 /* ---- Panel ---- */
 .voice-coach__panel {
   width: min(360px, calc(100vw - 28px));
-  background: var(--glass-bg-strong);
+  background: var(--crystal-bg-strong);
   backdrop-filter: blur(var(--glass-blur-heavy));
   -webkit-backdrop-filter: blur(var(--glass-blur-heavy));
   border: 1px solid var(--glass-border);
@@ -194,7 +194,7 @@
 }
 
 .voice-coach__line.is-user {
-  color: var(--text-secondary);
+  color: var(--solid-text-muted);
 }
 
 .voice-coach__who {
@@ -204,11 +204,11 @@
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: var(--accent-primary);
+  color: var(--solid-text);
 }
 
 .voice-coach__line.is-user .voice-coach__who {
-  color: var(--text-muted);
+  color: var(--solid-text-muted);
 }
 
 /* ---- Sin sesión / no disponible ---- */
@@ -236,10 +236,12 @@
   min-height: 40px;
   padding: 0 14px;
   border-radius: var(--radius-pill);
-  border: 1px solid var(--glass-border-strong);
+  border: 1px solid var(--lcd-btn-border);
   background: var(--accent-gradient);
-  color: #fff;
-  font-weight: 600;
+  color: var(--on-accent);
+  font-family: var(--font-lcd);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
   cursor: pointer;
 }
 

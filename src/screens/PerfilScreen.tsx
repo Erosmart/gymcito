@@ -1,9 +1,15 @@
 import { useMemo, useRef, useState } from 'react';
-import { Download, Globe, LogOut, Save, Sparkles, Upload, UserRound } from 'lucide-react';
+import { Download, Globe, LogOut, Palette, Save, Sparkles, Upload, UserRound } from 'lucide-react';
 import { APP_COPY, LANGUAGE_NAMES } from '../i18n/appCopy';
 import type { GymStore } from '../store/useGymStore';
 import type { AppLanguage, TrainingGoal, UserProfile } from '../types/gym';
 import { computeProteinRange } from '../utils/calculations';
+import {
+  THEME_PREFERENCES,
+  getThemePreference,
+  setThemePreference,
+  type ThemePreference,
+} from '../theme';
 
 interface PerfilScreenProps {
   store: GymStore;
@@ -52,6 +58,12 @@ export function PerfilScreen({
     null
   );
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [theme, setTheme] = useState<ThemePreference>(getThemePreference);
+  const themeLabels: Record<ThemePreference, string> = {
+    light: pf.themeLight,
+    dark: pf.themeDark,
+    system: pf.themeSystem,
+  };
 
   // La meta se calcula con el peso que está escrito (aunque no se haya guardado todavía).
   const parsedWeight = parseOptionalNumber(weight);
@@ -177,6 +189,30 @@ export function PerfilScreen({
               onClick={() => store.updateProfile({ language: lng })}
             >
               {LANGUAGE_NAMES[lng]}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Tema: claro, oscuro o el del sistema; se guarda al tocar */}
+      <div className="glass-card-compact stack-sm">
+        <div className="row-center section-label" style={{ margin: 0 }}>
+          <Palette size={13} /> {pf.theme}
+        </div>
+        <div className="grid-3" role="radiogroup" aria-label={pf.theme}>
+          {THEME_PREFERENCES.map((option) => (
+            <button
+              key={option}
+              type="button"
+              role="radio"
+              aria-checked={theme === option}
+              className={`btn ${theme === option ? 'btn-primary' : 'btn-glass'}`}
+              onClick={() => {
+                setThemePreference(option);
+                setTheme(option);
+              }}
+            >
+              {themeLabels[option]}
             </button>
           ))}
         </div>
