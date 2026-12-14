@@ -1,5 +1,7 @@
 import {
+  ArrowDown,
   ArrowRight,
+  ArrowUp,
   Bluetooth,
   CalendarClock,
   Check,
@@ -7,10 +9,14 @@ import {
   Gauge,
   Github,
   HeartPulse,
+  Moon,
+  Salad,
+  ShieldCheck,
   Mic,
   Scale,
   TrendingUp,
   Utensils,
+  Watch,
   type LucideIcon,
 } from 'lucide-react';
 import { Gauge as KitGauge } from '../components/kit/Gauge';
@@ -26,6 +32,9 @@ const ICONS: Record<string, LucideIcon> = {
   utensils: Utensils,
   heart: HeartPulse,
   bluetooth: Bluetooth,
+  moon: Moon,
+  watch: Watch,
+  salad: Salad,
 };
 
 const REPO_URL = 'https://github.com/Erosmart/gymcito';
@@ -71,7 +80,8 @@ export function LandingPage({ language, onToggleLanguage, onStart }: LandingPage
           <div className="landing-hero-card glass-card">
             <ul className="landing-chips">
               <li className="badge badge-muted">{t.hero.eyebrow}</li>
-              <li className="badge badge-butter">{t.how.voiceTitle}</li>
+              <li className="badge badge-butter">{t.biohack.chip}</li>
+              <li className="badge badge-muted">{t.how.voiceTitle}</li>
             </ul>
             <h1 id="hero-title">{t.hero.title}</h1>
             <p className="landing-lead">{t.hero.subtitle}</p>
@@ -127,6 +137,68 @@ export function LandingPage({ language, onToggleLanguage, onStart }: LandingPage
               {t.hero.panel.note}
             </p>
           </aside>
+        </section>
+
+        <section className="landing-section" id="biohack" aria-labelledby="biohack-title">
+          <div className="gradient-panel landing-biohack">
+            <div className="landing-biohack-intro">
+              <div className="section-label landing-biohack-label">{t.biohack.label}</div>
+              <h2 id="biohack-title">{t.biohack.title}</h2>
+              <p className="landing-lead">{t.biohack.lead}</p>
+            </div>
+            <div className="landing-biohack-goals">
+              <div className="landing-goal">
+                <h3>
+                  <ArrowUp size={16} aria-hidden="true" /> {t.biohack.maxTitle}
+                </h3>
+                <ul>
+                  {t.biohack.max.map((x) => (
+                    <li key={x}>{x}</li>
+                  ))}
+                </ul>
+              </div>
+              <div className="landing-goal">
+                <h3>
+                  <ArrowDown size={16} aria-hidden="true" /> {t.biohack.minTitle}
+                </h3>
+                <ul>
+                  {t.biohack.min.map((x) => (
+                    <li key={x}>{x}</li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          </div>
+          <ol className="landing-steps">
+            {t.biohack.steps.map((step, idx) => (
+              <li key={step.title} className="glass-card landing-step">
+                <span className="landing-step-num" aria-hidden="true">
+                  {idx + 1}
+                </span>
+                <div>
+                  <h3>{step.title}</h3>
+                  <p>{step.text}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+          <div className="glass-card landing-backing">
+            <h3 className="landing-backing-title">{t.biohack.backingTitle}</h3>
+            <div className="landing-grid">
+              {t.biohack.backing.map((b) => (
+                <div key={b.title} className="landing-backing-item">
+                  <span className="landing-icon" aria-hidden="true">
+                    <ShieldCheck size={20} />
+                  </span>
+                  <div>
+                    <h3>{b.title}</h3>
+                    <p>{b.text}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <p className="landing-backing-note">{t.biohack.backingNote}</p>
+          </div>
         </section>
 
         <section className="landing-section" id="mide" aria-labelledby="mide-title">

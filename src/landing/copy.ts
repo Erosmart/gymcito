@@ -35,6 +35,33 @@ export const COPY = {
         { value: 'Offline', label: 'funciona sin señal en el gimnasio' },
       ],
     },
+    biohack: {
+      chip: 'Biohackeá tu cuerpo',
+      label: 'Ingeniería aplicada a tu cuerpo',
+      title: 'Biohackeá tu cuerpo',
+      lead: 'En ingeniería se modela un sistema para sacarle el máximo beneficio con el mínimo costo y el mínimo tiempo. Gymcito hace lo mismo con tu entrenamiento: tu cuerpo es el sistema, cada serie es un dato y la app ajusta las variables para que progreses más en menos tiempo.',
+      maxTitle: 'Maximizamos',
+      max: ['Fuerza y masa muscular', 'Constancia semana a semana', 'Salud a largo plazo'],
+      minTitle: 'Minimizamos',
+      min: ['Tiempo en el gimnasio', 'Riesgo de lesión', 'Semanas de estancamiento'],
+      steps: [
+        { title: 'Medir', text: 'Cada serie, el esfuerzo del 1 al 10, tu peso, tus medidas y tu proteína.' },
+        { title: 'Modelar', text: 'Con esos datos calculamos tu 1RM estimado, tu volumen por músculo y tu tendencia.' },
+        { title: 'Optimizar', text: 'Te decimos cuándo subir el peso y cuánto, y detectamos lo que se estancó.' },
+      ],
+      backingTitle: 'Con respaldo profesional, no inventado por una IA',
+      backing: [
+        {
+          title: 'Rutinas revisadas por un entrenador',
+          text: 'Las rutinas base las revisó un profesor de educación física y entrenador titulado.',
+        },
+        {
+          title: 'Alimentación hecha por un nutricionista',
+          text: 'Las pautas de alimentación salen de un plan armado por un nutricionista. La meta de proteína se adapta a tu peso.',
+        },
+      ],
+      backingNote: 'Todo se basa en evidencia científica. Por eso decimos que biohackeamos el cuerpo: más resultado, en menos tiempo.',
+    },
     measures: {
       label: 'Qué medimos',
       title: 'No solo tu rutina',
@@ -85,17 +112,32 @@ export const COPY = {
     devices: {
       label: 'Dispositivos',
       title: 'Lo que viene',
-      text: 'Integraciones en desarrollo. Mientras tanto, cargar todo a mano lleva segundos.',
+      text: 'Integraciones y funciones en desarrollo. Mientras tanto, cargar todo a mano lleva segundos.',
       items: [
         {
-          icon: 'heart',
-          title: 'Ritmo cardíaco',
-          text: 'Pulso durante el ejercicio y en reposo, desde tu pulsera Xiaomi.',
+          icon: 'moon',
+          title: 'Análisis de descanso',
+          text: 'Sueño y recuperación entre sesiones, para saber si hoy conviene apretar o aflojar.',
         },
         {
           icon: 'bluetooth',
-          title: 'Balanza inteligente',
+          title: 'Balanza inteligente Xiaomi',
           text: 'El peso de cada mañana cargado solo desde tu balanza.',
+        },
+        {
+          icon: 'heart',
+          title: 'Pulsera Xiaomi',
+          text: 'Pulso durante el ejercicio y en reposo, desde tu pulsera.',
+        },
+        {
+          icon: 'watch',
+          title: 'Apple Watch',
+          text: 'Integración con tu reloj para ver la serie y el descanso en la muñeca.',
+        },
+        {
+          icon: 'salad',
+          title: 'Plan de alimentación para vos',
+          text: 'El plan del nutricionista adaptado a tu peso, tu objetivo y tus días de entrenamiento.',
         },
       ],
     },
@@ -197,6 +239,33 @@ export const COPY = {
         { value: 'Offline', label: 'works with no signal at the gym' },
       ],
     },
+    biohack: {
+      chip: 'Biohack your body',
+      label: 'Engineering applied to your body',
+      title: 'Biohack your body',
+      lead: 'Engineers model a system to get the most benefit at the lowest cost and in the least time. Gymcito does the same with your training: your body is the system, every set is a data point, and the app tunes the variables so you progress more in less time.',
+      maxTitle: 'We maximize',
+      max: ['Strength and muscle', 'Week-to-week consistency', 'Long-term health'],
+      minTitle: 'We minimize',
+      min: ['Time at the gym', 'Injury risk', 'Weeks stuck on a plateau'],
+      steps: [
+        { title: 'Measure', text: 'Every set, effort from 1 to 10, your weight, your measurements and your protein.' },
+        { title: 'Model', text: 'From that data we estimate your 1RM, your volume per muscle and your trend.' },
+        { title: 'Optimize', text: 'We tell you when to add weight and how much, and flag what has stalled.' },
+      ],
+      backingTitle: 'Backed by professionals, not made up by an AI',
+      backing: [
+        {
+          title: 'Routines reviewed by a coach',
+          text: 'The base routines were reviewed by a certified physical education teacher and coach.',
+        },
+        {
+          title: 'Nutrition by a nutritionist',
+          text: 'The nutrition guidelines come from a plan written by a nutritionist. Your protein target adapts to your weight.',
+        },
+      ],
+      backingNote: 'Everything is grounded in scientific evidence. That is why we say we biohack the body: more results, in less time.',
+    },
     measures: {
       label: 'What we track',
       title: 'More than your routine',
@@ -247,17 +316,32 @@ export const COPY = {
     devices: {
       label: 'Devices',
       title: 'What’s next',
-      text: 'Integrations in progress. Until then, logging everything by hand takes seconds.',
+      text: 'Integrations and features in progress. Until then, logging everything by hand takes seconds.',
       items: [
         {
-          icon: 'heart',
-          title: 'Heart rate',
-          text: 'Pulse during exercise and at rest, from your Xiaomi band.',
+          icon: 'moon',
+          title: 'Rest analysis',
+          text: 'Sleep and recovery between sessions, so you know whether to push or ease off today.',
         },
         {
           icon: 'bluetooth',
-          title: 'Smart scale',
+          title: 'Xiaomi smart scale',
           text: 'Your morning weight logged automatically from your scale.',
+        },
+        {
+          icon: 'heart',
+          title: 'Xiaomi band',
+          text: 'Pulse during exercise and at rest, from your band.',
+        },
+        {
+          icon: 'watch',
+          title: 'Apple Watch',
+          text: 'See your set and rest timer on your wrist.',
+        },
+        {
+          icon: 'salad',
+          title: 'A nutrition plan for you',
+          text: 'The nutritionist’s plan adapted to your weight, your goal and your training days.',
         },
       ],
     },

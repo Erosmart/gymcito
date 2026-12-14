@@ -500,3 +500,93 @@
   color: var(--success);
   font-size: 0.86rem;
 }
+
+/* Biohackeá tu cuerpo: panel en gradiente destacado + pasos + respaldo profesional */
+.landing-biohack {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 24px;
+  padding: clamp(22px, 5vw, 44px);
+  align-items: end;
+}
+
+.landing .landing-biohack h2 {
+  font-size: clamp(2.2rem, 6.5vw, 3.8rem);
+}
+
+.landing .landing-biohack p,
+.landing-biohack-label {
+  color: rgb(var(--ink-2));
+}
+
+.landing-biohack-intro {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.landing-biohack-goals {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.landing-goal {
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: rgb(var(--surface) / 0.72);
+  color: rgb(var(--ink));
+}
+
+.landing-goal h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.landing-goal ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.9rem;
+  color: rgb(var(--ink-2));
+}
+
+.landing-backing {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: clamp(18px, 4vw, 28px);
+}
+
+.landing .landing-backing-title {
+  font-size: 1.15rem;
+}
+
+.landing-backing-item {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.landing-backing-item p {
+  margin-top: 4px;
+  font-size: 0.93rem;
+}
+
+.landing .landing-backing-note {
+  padding-top: 12px;
+  border-top: 1px solid rgb(var(--line));
+  font-size: 0.93rem;
+  color: rgb(var(--ink));
+}
+
+@media (max-width: 760px) {
+  .landing-biohack {
+    grid-template-columns: 1fr;
+  }
+}
