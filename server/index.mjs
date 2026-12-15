@@ -7,6 +7,10 @@
  *     backend().auth.getSession()). El JWT se verifica haciendo una consulta al backend COMO ese
  *     usuario: si el backend lo rechaza, respondemos 401. Después le pedimos a ElevenLabs un token
  *     de conversación (WebRTC) para el agente privado. La clave de ElevenLabs nunca sale de acá.
+ *   GET  /api/studies/status → { available }  true solo si hay ANTHROPIC_API_KEY (y backend).
+ *   POST /api/studies/parse  → { result }  Lee un estudio antropométrico o médico (PDF o foto) con
+ *     Claude y devuelve los valores en JSON. Requiere el mismo JWT que /api/voice/token. Cuerpo:
+ *     { mediaType, data (base64), fileName? }, hasta 8 MB de archivo. El archivo no se guarda.
  *   GET /api/health       → { ok: true }
  *
  * Variables (en Amplify, por `aws amplifygen3 var set`; el backend pone las AMPLIFY_* solo):
@@ -14,11 +18,13 @@
  *   AMPLIFY_BACKEND_URL           la pone Amplify
  *   AMPLIFY_BACKEND_PUBLISHABLE_KEY la pone Amplify
  *   ELEVENLABS_AGENT_ID           opcional; por defecto el de server/voice-agent.mjs
+ *   ANTHROPIC_API_KEY             secreta, para leer estudios con Claude (nunca con prefijo VITE_)
  *
  * En local: `npm run dev:api` (lee .env.local; ver README, sección "Coach de voz").
  */
 import { createServer } from 'node:http';
 import { VOICE_AGENT_ID } from './voice-agent.mjs';
+import { parseStudy, STUDY_MEDIA_TYPES, STUDY_MAX_BYTES } from './studies.mjs';
 
 const HOST = process.env.HOST ?? '127.0.0.1';
 const PORT = Number(process.env.PORT ?? 8787);
@@ -28,6 +34,7 @@ const ELEVENLABS_API_KEY = (process.env.ELEVENLABS_API_KEY ?? process.env.ELEVEL
 const AGENT_ID = process.env.ELEVENLABS_AGENT_ID ?? VOICE_AGENT_ID;
 const BACKEND_URL = (process.env.AMPLIFY_BACKEND_URL ?? '').replace(/\/+$/, '');
 const PUBLISHABLE_KEY = process.env.AMPLIFY_BACKEND_PUBLISHABLE_KEY ?? '';
+const ANTHROPIC_API_KEY = (process.env.ANTHROPIC_API_KEY ?? '').trim();
 
 // Límite simple por usuario para no gastar créditos de ElevenLabs: 20 tokens cada 10 minutos.
 const RATE_WINDOW_MS = 10 * 60 * 1000;
@@ -75,17 +82,74 @@ async function verifyUser(jwt) {
   return { id: claims.sub };
 }
 
-function allow(userId) {
+function allow(userId, bucket = 'voice', max = RATE_MAX, windowMs = RATE_WINDOW_MS) {
+  const key = `${bucket}:${userId}`;
   const now = Date.now();
-  const recent = (rate.get(userId) ?? []).filter((t) => now - t < RATE_WINDOW_MS);
-  if (recent.length >= RATE_MAX) {
-    rate.set(userId, recent);
+  const recent = (rate.get(key) ?? []).filter((t) => now - t < windowMs);
+  if (recent.length >= max) {
+    rate.set(key, recent);
     return false;
   }
   recent.push(now);
-  rate.set(userId, recent);
+  rate.set(key, recent);
   if (rate.size > 5000) rate.clear();
   return true;
+}
+
+/**
+ * Exige `Authorization: Bearer <JWT>` y lo verifica con verifyUser. Si falla, ya respondió
+ * (401 o 502) y devuelve null.
+ */
+async function requireUser(req, res) {
+  const auth = req.headers.authorization ?? '';
+  const match = /^Bearer\s+(\S+)$/i.exec(auth);
+  if (!match) {
+    json(res, 401, { error: 'unauthorized' }, { 'www-authenticate': 'Bearer' });
+    return null;
+  }
+  let user;
+  try {
+    user = await verifyUser(match[1]);
+  } catch {
+    json(res, 502, { error: 'auth_check_failed' });
+    return null;
+  }
+  if (!user) {
+    json(res, 401, { error: 'unauthorized' }, { 'www-authenticate': 'Bearer' });
+    return null;
+  }
+  return user;
+}
+
+/** Lee el cuerpo JSON con un tope de bytes; null si se pasa o no es JSON. */
+function readJsonBody(req, maxBytes) {
+  return new Promise((resolve) => {
+    let size = 0;
+    const chunks = [];
+    let done = false;
+    const finish = (value) => {
+      if (done) return;
+      done = true;
+      resolve(value);
+    };
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > maxBytes) {
+        finish({ tooLarge: true });
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      try {
+        finish({ body: JSON.parse(Buffer.concat(chunks).toString('utf8')) });
+      } catch {
+        finish({ body: null });
+      }
+    });
+    req.on('error', () => finish({ body: null }));
+  });
 }
 
 async function handleVoiceToken(req, res) {
@@ -96,21 +160,8 @@ async function handleVoiceToken(req, res) {
     return json(res, 503, { error: 'voice_not_configured' });
   }
 
-  const auth = req.headers.authorization ?? '';
-  const match = /^Bearer\s+(\S+)$/i.exec(auth);
-  if (!match) {
-    return json(res, 401, { error: 'unauthorized' }, { 'www-authenticate': 'Bearer' });
-  }
-
-  let user;
-  try {
-    user = await verifyUser(match[1]);
-  } catch {
-    return json(res, 502, { error: 'auth_check_failed' });
-  }
-  if (!user) {
-    return json(res, 401, { error: 'unauthorized' }, { 'www-authenticate': 'Bearer' });
-  }
+  const user = await requireUser(req, res);
+  if (!user) return;
   if (!allow(user.id)) {
     return json(res, 429, { error: 'too_many_requests' }, { 'retry-after': '120' });
   }
@@ -133,6 +184,48 @@ async function handleVoiceToken(req, res) {
   }
 }
 
+function studiesAvailable() {
+  return Boolean(ANTHROPIC_API_KEY && BACKEND_URL && PUBLISHABLE_KEY);
+}
+
+async function handleStudyParse(req, res) {
+  if (!BACKEND_URL || !PUBLISHABLE_KEY) {
+    return json(res, 503, { error: 'backend_not_configured' });
+  }
+  if (!ANTHROPIC_API_KEY) {
+    return json(res, 503, { error: 'studies_not_configured' });
+  }
+  const user = await requireUser(req, res);
+  if (!user) return;
+  // Leer un estudio cuesta créditos: 10 por hora por usuario alcanza de sobra.
+  if (!allow(user.id, 'studies', 10, 60 * 60 * 1000)) {
+    return json(res, 429, { error: 'too_many_requests' }, { 'retry-after': '600' });
+  }
+
+  // base64 agranda ~4/3; dejamos margen para el resto del JSON.
+  const { body, tooLarge } = await readJsonBody(req, Math.ceil(STUDY_MAX_BYTES * 1.4) + 4096);
+  if (tooLarge) return json(res, 413, { error: 'file_too_large' });
+  if (!body || typeof body !== 'object') return json(res, 400, { error: 'invalid_body' });
+  const { mediaType, data } = body;
+  if (typeof mediaType !== 'string' || !STUDY_MEDIA_TYPES.includes(mediaType)) {
+    return json(res, 415, { error: 'unsupported_type' });
+  }
+  if (typeof data !== 'string' || data.length === 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) {
+    return json(res, 400, { error: 'invalid_body' });
+  }
+  const bytes = Math.floor((data.length * 3) / 4);
+  if (bytes > STUDY_MAX_BYTES) return json(res, 413, { error: 'file_too_large' });
+
+  const out = await parseStudy({ apiKey: ANTHROPIC_API_KEY, mediaType, data });
+  if (!out.ok) {
+    // Nunca se registra el contenido ni la clave: solo el código.
+    console.error(`studies parse error: ${out.error}`);
+    const status = out.error === 'not_a_study' ? 422 : 502;
+    return json(res, status, { error: out.error });
+  }
+  return json(res, 200, { result: out.result });
+}
+
 const server = createServer((req, res) => {
   const { pathname } = new URL(req.url ?? '/', 'http://localhost');
 
@@ -141,6 +234,19 @@ const server = createServer((req, res) => {
   if (pathname === '/api/voice/token') {
     if (req.method !== 'GET') return json(res, 405, { error: 'method_not_allowed' }, { allow: 'GET' });
     handleVoiceToken(req, res).catch(() => {
+      if (!res.headersSent) json(res, 500, { error: 'internal' });
+    });
+    return;
+  }
+
+  if (pathname === '/api/studies/status') {
+    if (req.method !== 'GET') return json(res, 405, { error: 'method_not_allowed' }, { allow: 'GET' });
+    return json(res, 200, { available: studiesAvailable() });
+  }
+
+  if (pathname === '/api/studies/parse') {
+    if (req.method !== 'POST') return json(res, 405, { error: 'method_not_allowed' }, { allow: 'POST' });
+    handleStudyParse(req, res).catch(() => {
       if (!res.headersSent) json(res, 500, { error: 'internal' });
     });
     return;

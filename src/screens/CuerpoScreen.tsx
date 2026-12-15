@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   Camera,
   Check,
+  FileUp,
   ChevronDown,
   ChevronUp,
   Info,
@@ -16,6 +17,9 @@ import { MiniChart } from '../components/MiniChart';
 import { MEASUREMENT_PROTOCOL } from '../data/seedData';
 import { APP_COPY, detectLanguage } from '../i18n/appCopy';
 import type { GymStore } from '../store/useGymStore';
+import { StudyUpload } from '../studies/StudyUpload';
+import { STUDY_COPY } from '../studies/copy';
+import { saveStudy } from '../studies/saveStudy';
 import type { AppLanguage, BodyPhoto } from '../types/gym';
 import {
   formatDateShort,
@@ -28,6 +32,9 @@ import {
 interface CuerpoScreenProps {
   store: GymStore;
   language?: AppLanguage;
+  /** Lectura de estudios con Claude disponible (cuenta + clave en el servidor). */
+  studyAvailable?: boolean;
+  guest?: boolean;
 }
 
 /** Primer número de un texto de referencia ("70 kg", "63,3 kg") o undefined si no hay. */
@@ -71,7 +78,7 @@ function compressImageFile(file: File, maxDim = 960, quality = 0.72): Promise<st
   });
 }
 
-export function CuerpoScreen({ store, language }: CuerpoScreenProps) {
+export function CuerpoScreen({ store, language, studyAvailable = false, guest = true }: CuerpoScreenProps) {
   const { state } = store;
   const lang = language ?? detectLanguage(state.profile.language);
   const t = APP_COPY[lang];
@@ -93,6 +100,8 @@ export function CuerpoScreen({ store, language }: CuerpoScreenProps) {
   const weightReferenceKg = parseReferenceKg(PERIMETER_REFERENCES.weightKg);
 
   const [showAddSheet, setShowAddSheet] = useState(false);
+  const [showStudySheet, setShowStudySheet] = useState(false);
+  const [studySaved, setStudySaved] = useState(false);
   const [showProtocol, setShowProtocol] = useState(false);
   const [showAnthro2023, setShowAnthro2023] = useState(false);
   const [showNutrition2023, setShowNutrition2023] = useState(false);
@@ -278,14 +287,32 @@ export function CuerpoScreen({ store, language }: CuerpoScreenProps) {
           <h1 className="screen-title">{cu.title}</h1>
           <p className="screen-subtitle">{cu.subtitle}</p>
         </div>
-        <button
-          type="button"
-          className="btn btn-sm btn-primary"
-          onClick={() => setShowAddSheet(true)}
-        >
-          <Plus size={15} /> {cu.measure}
-        </button>
+        <div className="row-center">
+          <button
+            type="button"
+            className="btn btn-sm btn-glass"
+            onClick={() => {
+              setStudySaved(false);
+              setShowStudySheet(true);
+            }}
+          >
+            <FileUp size={15} /> {t.study.load}
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            onClick={() => setShowAddSheet(true)}
+          >
+            <Plus size={15} /> {cu.measure}
+          </button>
+        </div>
       </div>
+
+      {studySaved && (
+        <div className="glass-card-compact row-center text-sm" role="status">
+          <Check size={16} color="var(--success)" /> {STUDY_COPY[lang].saved}
+        </div>
+      )}
 
       {/* Proteína diaria */}
       <div className="glass-card-compact stack-xs">
@@ -754,6 +781,26 @@ export function CuerpoScreen({ store, language }: CuerpoScreenProps) {
           />
         </div>
       )}
+
+      {/* SHEET: CARGAR ESTUDIO (lo lee Claude en el servidor; se revisa antes de guardar) */}
+      <BottomSheet
+        closeLabel={t.common.close}
+        open={showStudySheet}
+        title={t.study.title}
+        onClose={() => setShowStudySheet(false)}
+      >
+        <StudyUpload
+          language={lang}
+          available={studyAvailable}
+          guest={guest}
+          onSave={(study) => {
+            saveStudy(store, study, lang);
+            setShowStudySheet(false);
+            setStudySaved(true);
+          }}
+          onCancel={() => setShowStudySheet(false)}
+        />
+      </BottomSheet>
 
       {/* SHEET: NUEVA MEDICIÓN */}
       <BottomSheet

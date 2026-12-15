@@ -1,9 +1,21 @@
 import { useMemo, useRef, useState } from 'react';
-import { Download, Globe, LogOut, Palette, Save, Sparkles, Upload, UserRound } from 'lucide-react';
+import {
+  Download,
+  Globe,
+  ListChecks,
+  LogOut,
+  Palette,
+  Save,
+  Sparkles,
+  Upload,
+  UserRound,
+} from 'lucide-react';
 import { APP_COPY, LANGUAGE_NAMES } from '../i18n/appCopy';
 import type { GymStore } from '../store/useGymStore';
-import type { AppLanguage, TrainingGoal, UserProfile } from '../types/gym';
+import type { AppLanguage, OnboardingStepId, TrainingGoal, UserProfile } from '../types/gym';
 import { computeProteinRange } from '../utils/calculations';
+import { buildWeek, firstPendingStep, isProfileIncomplete, pendingSteps } from '../onboarding/plan';
+import { WeekStrip } from '../onboarding/WeekStrip';
 import {
   THEME_PREFERENCES,
   getThemePreference,
@@ -18,9 +30,11 @@ interface PerfilScreenProps {
   accountEmail?: string | null;
   onSignOut?: () => void;
   onShowLanding?: () => void;
+  /** Reabre el onboarding (en el primer paso pendiente o desde el que se pida). */
+  onResumeOnboarding?: (from?: OnboardingStepId) => void;
 }
 
-const GOALS: TrainingGoal[] = ['gain_muscle', 'lose_fat', 'maintain'];
+const GOALS: TrainingGoal[] = ['gain_muscle', 'lose_fat', 'strength', 'health', 'maintain'];
 const DAYS_OPTIONS = [1, 2, 3, 4, 5, 6, 7];
 const LANGUAGES: AppLanguage[] = ['es', 'en'];
 
@@ -41,11 +55,14 @@ export function PerfilScreen({
   accountEmail,
   onSignOut,
   onShowLanding,
+  onResumeOnboarding,
 }: PerfilScreenProps) {
   const { state } = store;
   const { profile } = state;
   const t = APP_COPY[language];
   const pf = t.perfil;
+  const st = t.setup;
+  const incomplete = isProfileIncomplete(profile);
 
   const [name, setName] = useState(profile.name ?? '');
   const [height, setHeight] = useState(profile.heightCm ? String(profile.heightCm) : '');
@@ -172,6 +189,58 @@ export function PerfilScreen({
         )}
       </div>
 
+      {/* Tu plan: lo que respondió en el onboarding (división, molestias) */}
+      <div className="glass-card-compact stack-sm">
+        <div className="row-center section-label" style={{ margin: 0 }}>
+          <ListChecks size={13} /> {st.profileTitle}
+        </div>
+        {incomplete && (
+          <div className="text-sm font-bold">
+            {st.cardTitle} · {st.cardMissing(Math.max(1, pendingSteps(profile).length))}
+          </div>
+        )}
+        <dl className="profile-plan">
+          <div>
+            <dt>{st.split}</dt>
+            <dd>{profile.splitPreference ? st.splitNames[profile.splitPreference] : st.noSplit}</dd>
+          </div>
+          {profile.experience && (
+            <div>
+              <dt>{st.experience}</dt>
+              <dd>{st.experienceNames[profile.experience]}</dd>
+            </div>
+          )}
+          <div>
+            <dt>{st.injuries}</dt>
+            <dd>
+              {profile.injuries === undefined
+                ? '—'
+                : profile.injuries.length === 0
+                  ? st.noInjuries
+                  : profile.injuries.map((a) => st.injuryNames[a]).join(', ')}
+              {profile.injuriesNote ? ` (${profile.injuriesNote})` : ''}
+            </dd>
+          </div>
+        </dl>
+        {profile.splitPreference && profile.trainingDaysPerWeek && (
+          <WeekStrip
+            week={buildWeek(profile.splitPreference, profile.trainingDaysPerWeek)}
+            language={language}
+          />
+        )}
+        {onResumeOnboarding && (
+          <button
+            type="button"
+            className={`btn btn-full ${incomplete ? 'btn-primary' : 'btn-glass'}`}
+            onClick={() =>
+              onResumeOnboarding(incomplete ? firstPendingStep(profile) : 'experience')
+            }
+          >
+            {incomplete ? st.cardAction : st.redo}
+          </button>
+        )}
+      </div>
+
       {/* Idioma: se guarda al tocar */}
       <div className="glass-card-compact stack-sm">
         <div className="row-center section-label" style={{ margin: 0 }}>
@@ -288,7 +357,7 @@ export function PerfilScreen({
           <span className="section-label" style={{ margin: 0 }}>
             {pf.goal}
           </span>
-          <div className="grid-3" role="radiogroup" aria-label={pf.goal}>
+          <div className="grid-2" role="radiogroup" aria-label={pf.goal}>
             {GOALS.map((g) => (
               <button
                 key={g}

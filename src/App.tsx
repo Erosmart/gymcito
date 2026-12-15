@@ -26,7 +26,10 @@ import { HoyScreen } from './screens/HoyScreen';
 import { ProgresoScreen } from './screens/ProgresoScreen';
 import { RutinaScreen } from './screens/RutinaScreen';
 import { useGymStore } from './store/useGymStore';
-import type { AppLanguage, TabId } from './types/gym';
+import { routineIdForSplit } from './onboarding/plan';
+import { saveStudy } from './studies/saveStudy';
+import { useStudyAvailability } from './studies/studyApi';
+import type { AppLanguage, OnboardingStepId, SplitPreference, TabId } from './types/gym';
 
 const NAV_ITEMS: { id: TabId; Icon: typeof PlayCircle }[] = [
   { id: 'hoy', Icon: PlayCircle },
@@ -49,6 +52,13 @@ export function App() {
   const [screen, setScreen] = useState<'landing' | 'auth' | 'onboarding'>('landing');
   // Desde Perfil se puede volver a ver la landing sin cerrar sesión.
   const [viewLanding, setViewLanding] = useState(false);
+  // "Completá tu perfil" (Hoy o Perfil) reabre el onboarding en el primer paso sin responder.
+  const [resumingOnboarding, setResumingOnboarding] = useState(false);
+  const [onboardingStartAt, setOnboardingStartAt] = useState<OnboardingStepId | undefined>();
+  const resumeOnboarding = (from?: OnboardingStepId) => {
+    setOnboardingStartAt(from);
+    setResumingOnboarding(true);
+  };
   const language: AppLanguage = detectLanguage(store.state.profile.language);
   const signedIn = auth.status === 'signedIn';
   const nav = APP_COPY[language].nav;
@@ -56,6 +66,7 @@ export function App() {
   useEffect(() => {
     document.documentElement.lang = language;
   }, [language]);
+  const studyAvailable = useStudyAvailability(signedIn);
   const sync = useCloudSync({
     userId: signedIn ? auth.user?.id ?? null : null,
     state: store.state,
@@ -89,6 +100,15 @@ export function App() {
   const handleStartDayFromRoutine = (dayId: string) => {
     setPreselectedDayId(dayId);
     setActiveTab('hoy');
+  };
+
+  const finishOnboarding = (split: SplitPreference) => {
+    store.updateProfile({ splitPreference: split, onboardingDone: true, onboardingStatus: 'done' });
+    const routineId = routineIdForSplit(split);
+    if (routineId && store.state.routines.some((r) => r.id === routineId)) {
+      store.setActiveRoutine(routineId);
+    }
+    setResumingOnboarding(false);
   };
 
   const toggleLanguage = () =>
@@ -144,8 +164,8 @@ export function App() {
     );
   }
 
-  if (!store.state.profile.onboardingDone) {
-    if (auth.status === 'disabled' && screen === 'landing') {
+  if (!store.state.profile.onboardingDone || resumingOnboarding) {
+    if (!resumingOnboarding && auth.status === 'disabled' && screen === 'landing') {
       return (
         <LandingPage
           language={language}
@@ -158,6 +178,11 @@ export function App() {
       <Onboarding
         language={language}
         profile={store.state.profile}
+        mode={resumingOnboarding ? 'resume' : 'first'}
+        startAt={resumingOnboarding ? onboardingStartAt : undefined}
+        studyAvailable={studyAvailable}
+        guest={!signedIn}
+        routines={store.state.routines}
         onBack={() => {
           if (signedIn) void handleSignOut();
           else {
@@ -166,8 +191,19 @@ export function App() {
             setScreen('landing');
           }
         }}
-        onCreateMeasurement={(w) => store.logBodyWeight(w)}
-        onDone={(patch) => store.updateProfile({ ...patch, onboardingDone: true })}
+        onPatch={(patch) => store.updateProfile(patch)}
+        onLogWeight={(w) => store.logBodyWeight(w)}
+        onSaveStudy={(study) => saveStudy(store, study, language)}
+        onLater={() => {
+          // Primera vez: entra a la app con el onboarding pendiente. Al retomar o volver a
+          // responder desde Perfil, el estado queda como estaba (una cuenta que ya había
+          // terminado no vuelve a "pendiente").
+          if (!resumingOnboarding) {
+            store.updateProfile({ onboardingDone: true, onboardingStatus: 'pending' });
+          }
+          setResumingOnboarding(false);
+        }}
+        onFinish={finishOnboarding}
       />
     );
   }
@@ -196,6 +232,7 @@ export function App() {
             language={language}
             preselectedDayId={preselectedDayId}
             onClearPreselectedDay={() => setPreselectedDayId(null)}
+            onResumeOnboarding={resumeOnboarding}
           />
         )}
         {activeTab === 'rutina' && (
@@ -203,7 +240,14 @@ export function App() {
         )}
         {activeTab === 'ejercicios' && <EjerciciosScreen store={store} language={language} />}
         {activeTab === 'progreso' && <ProgresoScreen store={store} language={language} />}
-        {activeTab === 'cuerpo' && <CuerpoScreen store={store} language={language} />}
+        {activeTab === 'cuerpo' && (
+          <CuerpoScreen
+            store={store}
+            language={language}
+            studyAvailable={studyAvailable}
+            guest={!signedIn}
+          />
+        )}
         {activeTab === 'perfil' && (
           <PerfilScreen
             store={store}
@@ -211,6 +255,7 @@ export function App() {
             accountEmail={signedIn ? auth.user?.email ?? null : null}
             onSignOut={signedIn ? () => void handleSignOut() : undefined}
             onShowLanding={() => setViewLanding(true)}
+            onResumeOnboarding={resumeOnboarding}
           />
         )}
       </main>

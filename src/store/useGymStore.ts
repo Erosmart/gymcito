@@ -13,12 +13,56 @@ import type {
   Session,
   SessionBlock,
   SplitGroup,
+  TipSeen,
   UserProfile,
   WheyTiming,
 } from '../types/gym';
+import { recordTipShown } from '../data/tips';
 import { getTodayISO, uid } from '../utils/calculations';
 
 const STORAGE_KEY = 'gymcito_app_state_v1';
+
+const INJURY_AREAS = new Set(['rodilla', 'hombro', 'espalda_baja', 'cuello', 'muneca', 'otra']);
+
+/** Contadores de "¿Sabías que…?": descarta entradas con forma inválida (vienen de la nube). */
+function normalizeTipsSeen(input: unknown): Record<string, TipSeen> {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return {};
+  const out: Record<string, TipSeen> = {};
+  for (const [id, value] of Object.entries(input as Record<string, unknown>)) {
+    if (!value || typeof value !== 'object') continue;
+    const v = value as Partial<TipSeen>;
+    if (typeof v.count !== 'number' || !Number.isFinite(v.count) || v.count < 0) continue;
+    if (typeof v.lastShown !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v.lastShown)) continue;
+    out[id] = { count: Math.floor(v.count), lastShown: v.lastShown };
+  }
+  return out;
+}
+
+/** Perfil: completa con los valores iniciales y limpia los campos nuevos del onboarding. */
+function normalizeProfile(input: unknown): UserProfile {
+  const raw = input && typeof input === 'object' ? (input as Partial<UserProfile>) : {};
+  const profile: UserProfile = { ...INITIAL_APP_STATE.profile, ...raw };
+  if (profile.injuries !== undefined) {
+    profile.injuries = Array.isArray(profile.injuries)
+      ? profile.injuries.filter((a) => INJURY_AREAS.has(a))
+      : undefined;
+  }
+  if (profile.injuriesNote !== undefined && typeof profile.injuriesNote !== 'string') {
+    profile.injuriesNote = undefined;
+  }
+  if (profile.onboardingStatus !== 'pending' && profile.onboardingStatus !== 'done') {
+    profile.onboardingStatus = undefined;
+  }
+  if (
+    profile.trainingDaysPerWeek !== undefined &&
+    (typeof profile.trainingDaysPerWeek !== 'number' ||
+      profile.trainingDaysPerWeek < 1 ||
+      profile.trainingDaysPerWeek > 7)
+  ) {
+    profile.trainingDaysPerWeek = undefined;
+  }
+  return profile;
+}
 
 /**
  * Valida y completa un estado leído de localStorage o de un respaldo importado.
@@ -63,7 +107,7 @@ function normalizeState(input: unknown): AppState | null {
 
   return {
     version: typeof parsed.version === 'number' ? parsed.version : INITIAL_APP_STATE.version,
-    profile: { ...INITIAL_APP_STATE.profile, ...(parsed.profile ?? {}) },
+    profile: normalizeProfile(parsed.profile),
     reference:
       parsed.reference && typeof parsed.reference === 'object'
         ? parsed.reference
@@ -84,6 +128,7 @@ function normalizeState(input: unknown): AppState | null {
     })),
     proteinLogs: Array.isArray(parsed.proteinLogs) ? parsed.proteinLogs : [],
     creatineLogs: Array.isArray(parsed.creatineLogs) ? parsed.creatineLogs : [],
+    tipsSeen: normalizeTipsSeen(parsed.tipsSeen),
   };
 }
 
@@ -586,6 +631,11 @@ export function useGymStore() {
     });
   }, []);
 
+  /** Anota que hoy se mostró un "¿Sabías que…?" (cuenta para la regla de 2 veces / 30 días). */
+  const markTipShown = useCallback((tipId: string, date: string = getTodayISO()) => {
+    setState((prev) => ({ ...prev, tipsSeen: recordTipShown(prev.tipsSeen, tipId, date) }));
+  }, []);
+
   const exportBackupJson = useCallback(() => {
     const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -663,6 +713,7 @@ export function useGymStore() {
     toggleProteinForDate,
     toggleCreatineForDate,
     logBodyWeight,
+    markTipShown,
     exportBackupJson,
     importBackupJson,
     replaceState,

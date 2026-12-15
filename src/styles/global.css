@@ -1049,3 +1049,122 @@ textarea:focus-visible {
 }
 
 
+
+/* Semana recomendada (onboarding y Perfil): 7 celdas; entrenamiento con el gradiente de barras */
+.week-strip {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.week-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 78px;
+  padding: 8px 2px;
+  border-radius: 12px;
+  color: rgb(var(--ink));
+}
+
+.week-cell.train {
+  background: var(--bar-gradient);
+}
+
+.week-cell.light {
+  background: var(--bar-gradient);
+  opacity: 0.55;
+}
+
+.week-cell.rest {
+  background: rgb(var(--ink) / 0.06);
+  color: rgb(var(--muted));
+}
+
+.week-day {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.week-kind {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* Datos del onboarding en Perfil */
+.profile-plan {
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.profile-plan > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.profile-plan dt {
+  color: rgb(var(--muted));
+}
+
+.profile-plan dd {
+  margin: 0;
+  text-align: right;
+  font-weight: 500;
+  color: rgb(var(--ink));
+}
+
+/* "¿Sabías que…?" al terminar la sesión */
+.tip-card {
+  border-color: rgb(var(--butter));
+  background: rgb(var(--butter-soft));
+  color: rgb(var(--ink));
+}
+
+.tip-card .section-label {
+  color: rgb(var(--ink));
+}
+
+.tip-text {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+/* Revisión de un estudio cargado: números en campos sólidos de alto contraste */
+.study-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: rgb(var(--ink-2));
+}
+
+.study-number {
+  font-size: 20px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  background: var(--solid-surface);
+  border-color: var(--solid-border);
+  color: var(--solid-text);
+}
+
+.study-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px auto;
+  gap: 6px;
+  align-items: center;
+}
+
+.study-row .input {
+  width: 100%;
+  min-width: 0;
+}

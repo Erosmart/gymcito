@@ -590,3 +590,63 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Onboarding paso a paso: opciones grandes, una pregunta por pantalla */
+.onboarding-option {
+  justify-content: space-between;
+  text-align: left;
+  white-space: normal;
+  border-radius: 14px;
+}
+
+.onboarding-day {
+  flex-direction: column;
+  gap: 2px;
+  min-height: 84px;
+  border-radius: 14px;
+}
+
+.onboarding-day-number {
+  font-size: 30px;
+  font-weight: 400;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.onboarding-day-unit {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.onboarding-days-all {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.onboarding-days-all .btn {
+  padding-inline: 0;
+  font-size: 18px;
+}
+
+.onboarding-worklist,
+.onboarding-notes {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 14px;
+  color: var(--text-primary);
+}
+
+.onboarding-notes {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.onboarding-chip {
+  min-height: 44px;
+  white-space: normal;
+  text-align: left;
+}

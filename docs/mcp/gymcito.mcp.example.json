@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "gymcito": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["scripts/mcp/gymcito-mcp.mjs"],
+      "env": {
+        "GYMCITO_EMAIL": "tu-correo@ejemplo.com",
+        "AMPLIFY_BACKEND_URL": "https://gymcito.backend.amplify.app",
+        "AWS_REGION": "us-east-1"
+      }
+    }
+  }
+}

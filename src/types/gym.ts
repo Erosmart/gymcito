@@ -40,7 +40,22 @@ export type Enjoyment = 'liked' | 'neutral' | 'disliked';
 export type AppLanguage = 'es' | 'en';
 
 /** Objetivo de entrenamiento que se pide en el onboarding y se edita en Perfil. */
-export type TrainingGoal = 'gain_muscle' | 'lose_fat' | 'maintain';
+export type TrainingGoal = 'gain_muscle' | 'lose_fat' | 'strength' | 'health' | 'maintain';
+
+/** Experiencia previa que se pide en el onboarding. */
+export type TrainingExperience = 'training' | 'beginner' | 'returning';
+
+/** Dolores o lesiones que el usuario marca en el onboarding (o en Perfil). */
+export type InjuryArea = 'rodilla' | 'hombro' | 'espalda_baja' | 'cuello' | 'muneca' | 'otra';
+
+/** División del entrenamiento elegida en la recomendación del onboarding. */
+export type SplitPreference = 'full_body' | 'upper_lower' | 'ul_ppl' | 'ppl';
+
+/** Cómo respondió el paso de medidas del onboarding. */
+export type MeasuresChoice = 'study' | 'manual' | 'later';
+
+/** Pasos del onboarding, en orden. */
+export type OnboardingStepId = 'experience' | 'days' | 'goal' | 'injuries' | 'measures' | 'split';
 
 export interface Exercise {
   id: string;
@@ -224,6 +239,27 @@ export interface UserProfile {
   language?: AppLanguage;
   goal?: TrainingGoal;
   trainingDaysPerWeek?: number;
+  experience?: TrainingExperience;
+  /** undefined = no respondió todavía; [] = ninguna. */
+  injuries?: InjuryArea[];
+  /** Texto libre opcional cuando marca "otra". */
+  injuriesNote?: string;
+  measuresChoice?: MeasuresChoice;
+  splitPreference?: SplitPreference;
+  /**
+   * `onboardingDone` dice si ya pasó por la puerta del onboarding (entra a la app).
+   * Este campo dice si lo terminó: 'pending' = eligió "Seguir más tarde".
+   * Las cuentas anteriores no lo tienen y cuentan como terminadas.
+   */
+  onboardingStatus?: 'pending' | 'done';
+  /** Cerró la tarjeta "Completá tu perfil" de Hoy (en Perfil sigue la entrada). */
+  onboardingCardDismissed?: boolean;
+}
+
+/** Cuántas veces se mostró cada "¿Sabías que…?" y cuándo fue la última (YYYY-MM-DD). */
+export interface TipSeen {
+  count: number;
+  lastShown: string;
 }
 
 /** Informe del nutricionista (antropometría y plan). Es del usuario: viaja con su cuenta. */
@@ -270,6 +306,8 @@ export interface AppState {
   proteinLogs: DailyProteinLog[];
   /** Opcional: los estados guardados antes de que existiera pueden no tenerlo. */
   creatineLogs?: DailyCreatineLog[];
+  /** Consejos "¿Sabías que…?" ya mostrados, por id. Opcional por compatibilidad. */
+  tipsSeen?: Record<string, TipSeen>;
 }
 
 export type TabId = 'hoy' | 'rutina' | 'ejercicios' | 'progreso' | 'cuerpo' | 'perfil';

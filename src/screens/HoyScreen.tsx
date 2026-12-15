@@ -10,6 +10,8 @@ import {
   Dumbbell,
   FileBarChart2,
   Flame,
+  Lightbulb,
+  ListChecks,
   Play,
   Plus,
   RefreshCw,
@@ -27,8 +29,11 @@ import { useRestTimer } from '../hooks/useRestTimer';
 import { useWakeLock } from '../hooks/useWakeLock';
 import { APP_COPY, detectLanguage } from '../i18n/appCopy';
 import type { GymStore } from '../store/useGymStore';
+import { pickNextTip, tipText, type Tip } from '../data/tips';
+import { firstPendingStep, isProfileIncomplete, pendingSteps } from '../onboarding/plan';
 import type {
   AppLanguage,
+  OnboardingStepId,
   BlockMode,
   Enjoyment,
   Exercise,
@@ -66,6 +71,8 @@ interface HoyScreenProps {
   preselectedDayId?: string | null;
   onClearPreselectedDay?: () => void;
   language?: AppLanguage;
+  /** Reabre el onboarding pendiente ("Completá tu perfil"). */
+  onResumeOnboarding?: (from?: OnboardingStepId) => void;
 }
 
 type GuideStep =
@@ -125,8 +132,11 @@ export function HoyScreen({
   preselectedDayId,
   onClearPreselectedDay,
   language,
+  onResumeOnboarding,
 }: HoyScreenProps) {
   const { state, activeRoutine, activeSession } = store;
+  // Consejo elegido al terminar la última sesión (se ve en la pantalla de inicio hasta cerrarlo).
+  const [finishedTip, setFinishedTip] = useState<Tip | null>(null);
   const lang = language ?? detectLanguage(state.profile.language);
   const t = APP_COPY[lang];
   const h = t.hoy;
@@ -889,6 +899,12 @@ export function HoyScreen({
     setShowFinishSheet(false);
     setFinishNotes('');
     restTimer.stop();
+    // "¿Sabías que…?": uno por sesión terminada (máximo 2 veces cada uno, nunca en 30 días).
+    const tip = pickNextTip(state.tipsSeen, getTodayISO());
+    if (tip) {
+      store.markTipShown(tip.id);
+      setFinishedTip(tip);
+    }
   };
 
   const commitDirectWeight = () => {
@@ -919,6 +935,59 @@ export function HoyScreen({
           </div>
           <span className="badge badge-info">{h.offlineBadge}</span>
         </div>
+
+        {finishedTip && (
+          <div className="glass-card tip-card stack-xs" role="status">
+            <div className="row-between">
+              <span className="row-center section-label" style={{ margin: 0 }}>
+                <Lightbulb size={14} /> {t.tips.eyebrow}
+              </span>
+              <button
+                type="button"
+                className="btn btn-sm btn-glass"
+                aria-label={t.tips.dismiss}
+                onClick={() => setFinishedTip(null)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <p className="tip-text">{tipText(finishedTip, lang)}</p>
+          </div>
+        )}
+
+        {onResumeOnboarding &&
+          isProfileIncomplete(state.profile) &&
+          !state.profile.onboardingCardDismissed && (
+            <div className="glass-card-compact stack-sm">
+              <div className="row-between" style={{ alignItems: 'flex-start' }}>
+                <div className="row-center" style={{ alignItems: 'flex-start' }}>
+                  <ListChecks size={18} color="var(--accent-primary)" />
+                  <div>
+                    <div className="font-bold text-sm">
+                      {t.setup.cardTitle} ·{' '}
+                      {t.setup.cardMissing(Math.max(1, pendingSteps(state.profile).length))}
+                    </div>
+                    <div className="text-xs text-muted">{t.setup.cardText}</div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-glass"
+                  aria-label={t.setup.dismiss}
+                  onClick={() => store.updateProfile({ onboardingCardDismissed: true })}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+              <button
+                type="button"
+                className="btn btn-full btn-primary"
+                onClick={() => onResumeOnboarding(firstPendingStep(state.profile))}
+              >
+                {t.setup.cardAction}
+              </button>
+            </div>
+          )}
 
         {/* Chequeo diario de proteína y creatina */}
         <div className="glass-card-compact stack-sm">

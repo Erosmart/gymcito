@@ -9,6 +9,9 @@ import type {
   RirOption,
   SplitGroup,
   TabId,
+  InjuryArea,
+  SplitPreference,
+  TrainingExperience,
   TrainingGoal,
   WheyTiming,
 } from '../types/gym';
@@ -133,6 +136,8 @@ const es = {
   goals: {
     gain_muscle: 'Ganar músculo',
     lose_fat: 'Bajar grasa',
+    strength: 'Ganar fuerza',
+    health: 'Salud general',
     maintain: 'Mantener',
   } as Record<TrainingGoal, string>,
   /** Textos de `computeExerciseSuggestion` y `getExerciseCriteriaWarning` (utils/calculations). */
@@ -583,6 +588,49 @@ const es = {
     data: 'Tus datos guardados',
     seeLanding: 'Ver la landing',
   },
+  /** Onboarding pendiente ("Seguir más tarde") y datos que dejó en el perfil. */
+  setup: {
+    cardTitle: 'Completá tu perfil',
+    cardMissing: (n: number) => (n === 1 ? 'te falta 1 paso' : `te faltan ${n} pasos`),
+    cardText: 'Con tus respuestas te recomendamos cómo dividir la semana.',
+    cardAction: 'Seguir',
+    dismiss: 'Cerrar',
+    profileTitle: 'Tu plan',
+    injuries: 'Dolores o lesiones',
+    noInjuries: 'Ninguno',
+    split: 'División de la semana',
+    noSplit: 'Sin elegir',
+    experience: 'Experiencia',
+    redo: 'Volver a responder',
+    injuryNames: {
+      rodilla: 'Rodilla',
+      hombro: 'Hombro',
+      espalda_baja: 'Espalda baja',
+      cuello: 'Cuello',
+      muneca: 'Muñeca',
+      otra: 'Otra',
+    } as Record<InjuryArea, string>,
+    splitNames: {
+      full_body: 'Cuerpo completo',
+      upper_lower: 'Superior / inferior',
+      ul_ppl: 'Superior / inferior + empuje, tirón y piernas',
+      ppl: 'Empuje, tirón y piernas',
+    } as Record<SplitPreference, string>,
+    experienceNames: {
+      training: 'Ya entrena',
+      beginner: 'Recién empieza',
+      returning: 'Vuelve después de un tiempo',
+    } as Record<TrainingExperience, string>,
+  },
+  /** "¿Sabías que…?" al terminar una sesión. */
+  tips: {
+    eyebrow: '¿Sabías que…?',
+    dismiss: 'Cerrar',
+  },
+  study: {
+    load: 'Cargar estudio',
+    title: 'Cargar un estudio',
+  },
 };
 
 export type AppCopy = typeof es;
@@ -699,6 +747,8 @@ const en: AppCopy = {
   goals: {
     gain_muscle: 'Gain muscle',
     lose_fat: 'Lose fat',
+    strength: 'Get stronger',
+    health: 'General health',
     maintain: 'Maintain',
   },
   suggestion: {
@@ -1144,6 +1194,47 @@ const en: AppCopy = {
     errHeight: 'Enter a height between 120 and 230 cm, or leave it empty.',
     data: 'Your saved data',
     seeLanding: 'View the landing page',
+  },
+  setup: {
+    cardTitle: 'Finish your profile',
+    cardMissing: (n: number) => (n === 1 ? '1 step left' : `${n} steps left`),
+    cardText: 'With your answers we recommend how to split your week.',
+    cardAction: 'Continue',
+    dismiss: 'Close',
+    profileTitle: 'Your plan',
+    injuries: 'Pain or injuries',
+    noInjuries: 'None',
+    split: 'Weekly split',
+    noSplit: 'Not chosen',
+    experience: 'Experience',
+    redo: 'Answer again',
+    injuryNames: {
+      rodilla: 'Knee',
+      hombro: 'Shoulder',
+      espalda_baja: 'Lower back',
+      cuello: 'Neck',
+      muneca: 'Wrist',
+      otra: 'Other',
+    },
+    splitNames: {
+      full_body: 'Full body',
+      upper_lower: 'Upper / lower',
+      ul_ppl: 'Upper / lower + push, pull and legs',
+      ppl: 'Push, pull and legs',
+    },
+    experienceNames: {
+      training: 'Already trains',
+      beginner: 'Just starting',
+      returning: 'Coming back after a break',
+    },
+  },
+  tips: {
+    eyebrow: 'Did you know…?',
+    dismiss: 'Close',
+  },
+  study: {
+    load: 'Upload report',
+    title: 'Upload a report',
   },
 };
 

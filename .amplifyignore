@@ -11,3 +11,4 @@ private
 *.local
 .secrets
 scripts/import-private-data.mjs
+scripts/mcp
