@@ -66,9 +66,23 @@ pudieron leer: confirmar ahí si exigen inglés. Mientras tanto, preparar artíc
 
 ## Respuestas del 24/12/2026 (dictadas, ordenadas)
 
-- **Problema:** la información está desordenada. Lo llevaba en Excel y el mismo ejercicio terminaba
-  repartido en distintos archivos, así que no se veía el progreso.
-- **Solución:** simplificar. Todo junto por ejercicio, el progreso de a poco y un perfil de seguimiento.
-- **Para quién:** primero, quien empieza. Después, el profesional (nutricionista), que necesita esos
-  datos: por eso se guardan las medidas y los estudios antropométricos.
+- **Problema:** la información está desordenada. Anotaba cada ejercicio por separado y en Excel el
+  mismo ejercicio terminaba en distintos archivos.
+- **Qué se pierde sin registro:** el seguimiento. Un profesor puede decirte qué ejercicio hacer, pero
+  sin el peso guardado no hay forma de relacionar lo que hacés con lo que te pasa (causalidad).
+- **Solución:** simplificar y consolidar todo en un lugar, para ver de a poco cuánto progresás y
+  cuántos kilos levantás.
+- **Para quién:** primero, quien empieza de cero. Después, el profesional (nutricionista), que
+  necesita esos datos: por eso se guardan las medidas y los estudios antropométricos.
+- **Lo que hay que mostrar:** un coach que te asiste mientras entrenás y, si no sabés hacer un
+  ejercicio, te lo muestra.
+- **Por qué Gymcito:** consolida toda la información: peso, talla, estudios antropométricos y
+  entrenamiento. Sueño y pulso también son parte de la idea, pero hoy son "Próximamente": en el
+  video y el artículo van como lo que sigue, no como algo que ya anda.
+- **Biohackear:** maximizar el rendimiento y la creación de músculo en el menor tiempo posible. Es la
+  analogía del ingeniero que maximiza beneficios y minimiza costos (ya está en la landing).
+- **Qué cambió para mí:** no tengo que estar anotando ni acordándome de los pesos. Y el dato vale más
+  que en un Excel: además de peso y repeticiones guarda el esfuerzo. Dos sesiones pueden decir
+  "8 repeticiones", y en una llegué al máximo y en la otra me sobraba.
 - **Sin modo demo:** quien la quiere usar se crea una cuenta.
+- **Pendiente:** quién aprobó las rutinas y si se lo puede nombrar.
