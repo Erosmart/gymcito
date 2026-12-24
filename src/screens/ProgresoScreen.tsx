@@ -15,7 +15,7 @@ import { BottomSheet } from '../components/BottomSheet';
 import { MiniChart } from '../components/MiniChart';
 import { APP_COPY, detectLanguage } from '../i18n/appCopy';
 import type { GymStore } from '../store/useGymStore';
-import type { AppLanguage } from '../types/gym';
+import type { AppLanguage, Exercise, Session } from '../types/gym';
 import {
   computeExerciseRecords,
   computeExerciseSuggestion,
@@ -33,6 +33,19 @@ import {
 interface ProgresoScreenProps {
   store: GymStore;
   language?: AppLanguage;
+}
+
+const LIST_LIMIT = 4;
+
+/** El ejercicio con más sesiones: es el que tiene un progreso para mostrar. */
+function mostTrained(exercises: Exercise[], sessions: Session[]): string {
+  const count = new Map<string, number>();
+  for (const s of sessions) {
+    for (const id of new Set(s.blocks.flatMap((b) => b.sets.map((x) => x.exerciseId)))) {
+      count.set(id, (count.get(id) ?? 0) + 1);
+    }
+  }
+  return [...exercises].sort((a, b) => (count.get(b.id) ?? 0) - (count.get(a.id) ?? 0))[0]?.id ?? '';
 }
 
 export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
@@ -62,7 +75,7 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
     return state.exercises.filter((e) => ids.has(e.id));
   }, [state.exercises, state.sessions]);
 
-  const [chartExId, setChartExId] = useState<string>(trackedExercises[0]?.id ?? '');
+  const [chartExId, setChartExId] = useState<string>(() => mostTrained(trackedExercises, state.sessions));
   const [chartMode, setChartMode] = useState<'weight' | '1rm' | 'reps'>('weight');
   const [sessionChartMode, setSessionChartMode] = useState<
     'sets' | 'duration' | 'exhaustion' | 'effort'
@@ -85,9 +98,9 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
 
   useEffect(() => {
     if (trackedExercises.length > 0 && !trackedExercises.some((e) => e.id === chartExId)) {
-      setChartExId(trackedExercises[0].id);
+      setChartExId(mostTrained(trackedExercises, state.sessions));
     }
-  }, [trackedExercises, chartExId]);
+  }, [trackedExercises, chartExId, state.sessions]);
 
   const selectedSession = useMemo(
     () => (selectedSessionId ? state.sessions.find((s) => s.id === selectedSessionId) ?? null : null),
@@ -194,6 +207,35 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
       })
       .filter((p) => p.value > 0);
   }, [chartExId, chartMode, state.sessions]);
+
+  /** Primera sesión contra la última del ejercicio elegido, en una línea. */
+  const chartChange = useMemo(() => {
+    if (selectedChartPoints.length < 2) return null;
+    const unit = chartMode === 'reps' ? '' : ' kg';
+    const first = selectedChartPoints[0].value;
+    const last = selectedChartPoints[selectedChartPoints.length - 1].value;
+    const diff = Math.round((last - first) * 10) / 10;
+    return {
+      range: `${formatNumber(first, lang)}${unit} → ${formatNumber(last, lang)}${unit}`,
+      delta: diff === 0 ? pr.noChange : `${diff > 0 ? '+' : ''}${formatNumber(diff, lang)}${unit}`,
+      up: diff > 0,
+    };
+  }, [selectedChartPoints, chartMode, lang, pr]);
+
+  // Listas largas: se muestran las primeras y el resto a pedido.
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const limit = <T,>(key: string, list: T[]) => (expanded[key] ? list : list.slice(0, LIST_LIMIT));
+  const moreButton = (key: string, total: number) =>
+    total > LIST_LIMIT ? (
+      <button
+        type="button"
+        className="more-toggle"
+        aria-expanded={Boolean(expanded[key])}
+        onClick={() => setExpanded((e) => ({ ...e, [key]: !e[key] }))}
+      >
+        {expanded[key] ? pr.showLess : pr.showAll(total)}
+      </button>
+    ) : null;
 
   const sortedRecords = useMemo(() => {
     return Object.values(records).sort((a, b) => b.best1RM - a.best1RM);
@@ -316,6 +358,54 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
         </div>
       </div>
 
+      <div className="desk-cols">
+      <div className="desk-col">
+      {/* Gráfico por ejercicio */}
+      {trackedExercises.length > 0 && (
+        <div className="glass-card stack-sm">
+          <div className="font-bold">{pr.exerciseProgress}</div>
+          <select
+            className="select"
+            value={chartExId}
+            onChange={(e) => setChartExId(e.target.value)}
+          >
+            {trackedExercises.map((ex) => (
+              <option key={ex.id} value={ex.id}>
+                {ex.name} ({t.muscles[ex.primaryMuscle]})
+              </option>
+            ))}
+          </select>
+
+          <div className="chip-row">
+            {(['weight', '1rm', 'reps'] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                className={`chip ${chartMode === m ? 'active' : ''}`}
+                onClick={() => setChartMode(m)}
+              >
+                {m === 'weight' ? pr.modeWeight : m === '1rm' ? pr.mode1rm : pr.modeReps}
+              </button>
+            ))}
+          </div>
+
+          {chartChange && (
+            <div className="glass-soft row-between text-sm" style={{ padding: '10px 12px' }}>
+              <span className="tabular">{chartChange.range}</span>
+              <span className={`badge ${chartChange.up ? 'badge-success' : 'badge-muted'}`}>
+                {chartChange.delta}
+              </span>
+            </div>
+          )}
+          <MiniChart
+            points={selectedChartPoints}
+            unit={chartMode === 'reps' ? '' : 'kg'}
+            accentColor={chartMode === '1rm' ? 'var(--chart-2)' : 'var(--chart-1)'}
+            emptyText={t.common.noChartData}
+          />
+        </div>
+      )}
+
       {/* Análisis automático */}
       <div className="glass-card stack-sm">
         <div className="row-center">
@@ -326,7 +416,7 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
         {readyToProgress.length > 0 ? (
           <div className="stack-xs">
             <div className="text-xs text-muted">{pr.readyToIncrease}</div>
-            {readyToProgress.map(({ ex, sug }) => (
+            {limit('ready', readyToProgress).map(({ ex, sug }) => (
               <div
                 key={ex.id}
                 className="glass-soft row-between"
@@ -341,6 +431,7 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
                 </span>
               </div>
             ))}
+            {moreButton('ready', readyToProgress.length)}
           </div>
         ) : (
           <p className="text-xs text-muted" style={{ margin: 0 }}>
@@ -441,44 +532,8 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
         </div>
       </div>
 
-      {/* Gráfico por ejercicio */}
-      {trackedExercises.length > 0 && (
-        <div className="glass-card stack-sm">
-          <div className="font-bold">{pr.exerciseProgress}</div>
-          <select
-            className="select"
-            value={chartExId}
-            onChange={(e) => setChartExId(e.target.value)}
-          >
-            {trackedExercises.map((ex) => (
-              <option key={ex.id} value={ex.id}>
-                {ex.name} ({t.muscles[ex.primaryMuscle]})
-              </option>
-            ))}
-          </select>
-
-          <div className="chip-row">
-            {(['weight', '1rm', 'reps'] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                className={`chip ${chartMode === m ? 'active' : ''}`}
-                onClick={() => setChartMode(m)}
-              >
-                {m === 'weight' ? pr.modeWeight : m === '1rm' ? pr.mode1rm : pr.modeReps}
-              </button>
-            ))}
-          </div>
-
-          <MiniChart
-            points={selectedChartPoints}
-            unit={chartMode === 'reps' ? '' : 'kg'}
-            accentColor={chartMode === '1rm' ? 'var(--chart-2)' : 'var(--chart-1)'}
-            emptyText={t.common.noChartData}
-          />
-        </div>
-      )}
-
+      </div>
+      <div className="desk-col">
       {/* Gráfico por sesión (duración, agotamiento, series) */}
       {state.sessions.length > 0 && (
         <div className="glass-card stack-sm">
@@ -543,7 +598,7 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
             </tr>
           </thead>
           <tbody>
-            {sortedRecords.map((rec) => {
+            {limit('records', sortedRecords).map((rec) => {
               const ex = exMap.get(rec.exerciseId);
               if (!ex) return null;
               return (
@@ -566,13 +621,14 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
             })}
           </tbody>
         </table>
+        {moreButton('records', sortedRecords.length)}
       </div>
 
       {/* Historial de sesiones */}
       <div className="glass-card stack-sm">
         <div className="font-bold">{pr.history}</div>
         <div className="stack-xs">
-          {state.sessions.map((ses) => {
+          {limit('history', state.sessions).map((ses) => {
             const setsCount = ses.blocks.reduce((a, b) => a + b.sets.length, 0);
             const unconfirmed = ses.blocks.reduce(
               (a, b) => a + b.sets.filter((st) => st.toConfirm).length,
@@ -616,7 +672,11 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
               </button>
             );
           })}
+          {moreButton('history', state.sessions.length)}
         </div>
+      </div>
+
+      </div>
       </div>
 
       {/* SHEET: DETALLE DE SESIÓN (CON EDICIÓN DIRECTA DE SERIES A CONFIRMAR) */}

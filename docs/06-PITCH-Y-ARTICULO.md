@@ -63,3 +63,12 @@ pudieron leer: confirmar ahí si exigen inglés. Mientras tanto, preparar artíc
 4. Progreso y medidas contra 2023 (30 s).
 5. Cómo está hecho: Amplify, la skill, base de datos (30 s).
 6. Qué aprendí y qué sigue (20 s).
+
+## Respuestas del 24/12/2026 (dictadas, ordenadas)
+
+- **Problema:** la información está desordenada. Lo llevaba en Excel y el mismo ejercicio terminaba
+  repartido en distintos archivos, así que no se veía el progreso.
+- **Solución:** simplificar. Todo junto por ejercicio, el progreso de a poco y un perfil de seguimiento.
+- **Para quién:** primero, quien empieza. Después, el profesional (nutricionista), que necesita esos
+  datos: por eso se guardan las medidas y los estudios antropométricos.
+- **Sin modo demo:** quien la quiere usar se crea una cuenta.

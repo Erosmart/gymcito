@@ -270,7 +270,7 @@ export function EjerciciosScreen({ store, language }: EjerciciosScreenProps) {
       </div>
 
       {/* Lista de ejercicios */}
-      <div className="stack-xs">
+      <div className="stack-xs card-grid">
         {filtered.length === 0 && (
           <div className="glass-card-compact stack-sm" style={{ textAlign: 'center', padding: 20 }}>
             <div className="text-sm text-muted">

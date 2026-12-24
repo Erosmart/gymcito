@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Award,
   Check,
   CheckCircle2,
+  ChevronDown,
   ClipboardList,
   Clock,
   Copy,
@@ -12,6 +13,7 @@ import {
   Flame,
   Lightbulb,
   ListChecks,
+  LogIn,
   Play,
   PlayCircle,
   Plus,
@@ -46,6 +48,7 @@ import type {
   PlannedExercise,
   RirOption,
   RoutineDay,
+  Session,
   SessionBlock,
   SplitGroup,
   WheyTiming,
@@ -76,6 +79,32 @@ interface HoyScreenProps {
   language?: AppLanguage;
   /** Reabre el onboarding pendiente ("Completá tu perfil"). */
   onResumeOnboarding?: (from?: OnboardingStepId) => void;
+  /** Solo sin cuenta: lleva al login (ahí se guarda en la nube y se habilita el coach de voz). */
+  onRequestSignIn?: () => void;
+}
+
+/** Todas las series de la sesión juntas por ejercicio, en el orden en que apareció cada uno. */
+function groupSetsByExercise(session: Session, exMap: Map<string, Exercise>) {
+  const rows = new Map<string, { id: string; name: string; isTime: boolean; sets: LoggedSet[] }>();
+  for (const set of session.blocks.flatMap((b) => b.sets)) {
+    const ex = exMap.get(set.exerciseId);
+    const row = rows.get(set.exerciseId) ?? {
+      id: set.exerciseId,
+      name: ex?.name ?? set.exerciseId,
+      isTime: ex?.measureType === 'time',
+      sets: [],
+    };
+    row.sets.push(set);
+    rows.set(set.exerciseId, row);
+  }
+  return [...rows.values()];
+}
+
+/** Series iguales en una sola frase: "4 series · 12×25 kg". Si cambian, una por una. */
+function summarizeSets(parts: string[], label: (n: number) => string): string {
+  return parts.length > 1 && parts.every((p) => p === parts[0])
+    ? `${label(parts.length)} · ${parts[0]}`
+    : parts.slice(0, 4).join(' / ');
 }
 
 type GuideStep =
@@ -136,6 +165,7 @@ export function HoyScreen({
   onClearPreselectedDay,
   language,
   onResumeOnboarding,
+  onRequestSignIn,
 }: HoyScreenProps) {
   const { state, activeRoutine, activeSession } = store;
   // Consejo elegido al terminar la última sesión (se ve en la pantalla de inicio hasta cerrarlo).
@@ -226,6 +256,7 @@ export function HoyScreen({
   const [setNote, setSetNote] = useState<string>('');
   const [showNoteInput, setShowNoteInput] = useState(false);
   const [showConfirmOptions, setShowConfirmOptions] = useState(false);
+  const [showMore, setShowMore] = useState(false);
 
   // Search & sheets
   const [searchQuery, setSearchQuery] = useState('');
@@ -251,7 +282,6 @@ export function HoyScreen({
 
   // PR Toast
   const [prToast, setPrToast] = useState<string | null>(null);
-  const chatEndRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!prToast) return;
@@ -308,12 +338,10 @@ export function HoyScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeSession?.id]);
 
-  // Auto scroll chat smoothly when messages arrive
+  // Al cambiar de paso, el panel vuelve arriba: lo que hay que tocar siempre queda a la vista.
   useEffect(() => {
-    if (activeSession?.chatLog.length) {
-      chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    }
-  }, [activeSession?.chatLog.length]);
+    if (activeSession) window.scrollTo({ top: 0 });
+  }, [activeSession?.id, step]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const activeRoutineDay = useMemo<RoutineDay | null>(() => {
     if (!activeSession?.routineDayId) return null;
@@ -969,7 +997,13 @@ export function HoyScreen({
             <h1 className="screen-title">{h.title}</h1>
             <p className="screen-subtitle">{h.greeting(state.profile.name.trim())}</p>
           </div>
-          <span className="badge badge-info">{h.offlineBadge}</span>
+          {onRequestSignIn ? (
+            <button type="button" className="btn btn-sm btn-glass" onClick={onRequestSignIn}>
+              <LogIn size={15} /> {h.signIn}
+            </button>
+          ) : (
+            <span className="badge badge-info">{h.offlineBadge}</span>
+          )}
         </div>
 
         {finishedTip && (
@@ -1025,61 +1059,8 @@ export function HoyScreen({
             </div>
           )}
 
-        {/* Chequeo diario de proteína y creatina */}
-        <div className="glass-card-compact stack-sm">
-          <div className="row-between">
-            <div>
-              <div className="font-bold text-sm">
-                {h.proteinToday(state.profile.proteinGoalMin, state.profile.proteinGoalMax)}
-              </div>
-              <div className="text-xs text-muted">{h.proteinHint}</div>
-            </div>
-            <div className="row-center">
-              <button
-                type="button"
-                className={`chip ${todayProtein?.reachedGoal === true ? 'tone-success' : ''}`}
-                aria-pressed={todayProtein?.reachedGoal === true}
-                onClick={() => store.toggleProteinForDate(todayIso, true)}
-              >
-                <Check size={14} /> {t.common.yes}
-              </button>
-              <button
-                type="button"
-                className={`chip ${todayProtein?.reachedGoal === false ? 'tone-warning' : ''}`}
-                aria-pressed={todayProtein?.reachedGoal === false}
-                onClick={() => store.toggleProteinForDate(todayIso, false)}
-              >
-                <X size={14} /> {t.common.no}
-              </button>
-            </div>
-          </div>
-          <div className="divider" />
-          <div className="row-between">
-            <div>
-              <div className="font-bold text-sm">{h.creatineToday}</div>
-              <div className="text-xs text-muted">{h.creatineHint}</div>
-            </div>
-            <div className="row-center">
-              <button
-                type="button"
-                className={`chip ${todayCreatine?.taken === true ? 'tone-success' : ''}`}
-                aria-pressed={todayCreatine?.taken === true}
-                onClick={() => store.toggleCreatineForDate(todayIso, true)}
-              >
-                <Check size={14} /> {t.common.yes}
-              </button>
-              <button
-                type="button"
-                className={`chip ${todayCreatine?.taken === false ? 'tone-warning' : ''}`}
-                aria-pressed={todayCreatine?.taken === false}
-                onClick={() => store.toggleCreatineForDate(todayIso, false)}
-              >
-                <X size={14} /> {t.common.no}
-              </button>
-            </div>
-          </div>
-        </div>
-
+      <div className="desk-cols wide-left">
+      <div className="desk-col">
         {/* Selector de día para arrancar */}
         <div className="glass-card stack-md">
           <div>
@@ -1091,6 +1072,37 @@ export function HoyScreen({
               {h.pickDayHint}
             </div>
           </div>
+
+          {/* Pre-sesión en 2 toques */}
+          <div className="grid-2">
+            <button
+              type="button"
+              className={`btn btn-sm ${preAteBefore ? 'btn-success' : 'btn-glass'}`}
+              onClick={() => setPreAteBefore((v) => !v)}
+            >
+              {preAteBefore ? h.ateBeforeYes : h.fasted}
+            </button>
+            <button
+              type="button"
+              className={`btn btn-sm ${preWheyBefore ? 'btn-success' : 'btn-glass'}`}
+              onClick={() => setPreWheyBefore((v) => !v)}
+            >
+              {preWheyBefore ? h.wheyBeforeYes : h.wheyBeforeNo}
+            </button>
+          </div>
+
+          <button
+            type="button"
+            className="btn btn-lg btn-primary btn-full"
+            onClick={handleStartWorkout}
+          >
+            <Play size={19} fill="currentColor" />
+            {h.startNamed(
+              selectedDayId === 'libre'
+                ? h.freeSession
+                : activeRoutine?.days.find((d) => d.id === selectedDayId)?.name ?? h.freeSession
+            )}
+          </button>
 
           <div className="stack-xs">
             {activeRoutine?.days.map((day) => {
@@ -1169,32 +1181,63 @@ export function HoyScreen({
             </div>
           )}
 
-          {/* Pre-sesión en 2 toques */}
-          <div className="grid-2">
-            <button
-              type="button"
-              className={`btn btn-sm ${preAteBefore ? 'btn-success' : 'btn-glass'}`}
-              onClick={() => setPreAteBefore((v) => !v)}
-            >
-              {preAteBefore ? h.ateBeforeYes : h.fasted}
-            </button>
-            <button
-              type="button"
-              className={`btn btn-sm ${preWheyBefore ? 'btn-success' : 'btn-glass'}`}
-              onClick={() => setPreWheyBefore((v) => !v)}
-            >
-              {preWheyBefore ? h.wheyBeforeYes : h.wheyBeforeNo}
-            </button>
-          </div>
+        </div>
 
-          <button
-            type="button"
-            className="btn btn-lg btn-primary btn-full"
-            onClick={handleStartWorkout}
-          >
-            <Play size={19} fill="currentColor" />
-            {h.startSession}
-          </button>
+      </div>
+      <div className="desk-col">
+        {/* Chequeo diario de proteína y creatina */}
+        <div className="glass-card-compact stack-sm">
+          <div className="row-between">
+            <div>
+              <div className="font-bold text-sm">
+                {h.proteinToday(state.profile.proteinGoalMin, state.profile.proteinGoalMax)}
+              </div>
+              <div className="text-xs text-muted">{h.proteinHint}</div>
+            </div>
+            <div className="row-center">
+              <button
+                type="button"
+                className={`chip ${todayProtein?.reachedGoal === true ? 'tone-success' : ''}`}
+                aria-pressed={todayProtein?.reachedGoal === true}
+                onClick={() => store.toggleProteinForDate(todayIso, true)}
+              >
+                <Check size={14} /> {t.common.yes}
+              </button>
+              <button
+                type="button"
+                className={`chip ${todayProtein?.reachedGoal === false ? 'tone-warning' : ''}`}
+                aria-pressed={todayProtein?.reachedGoal === false}
+                onClick={() => store.toggleProteinForDate(todayIso, false)}
+              >
+                <X size={14} /> {t.common.no}
+              </button>
+            </div>
+          </div>
+          <div className="divider" />
+          <div className="row-between">
+            <div>
+              <div className="font-bold text-sm">{h.creatineToday}</div>
+              <div className="text-xs text-muted">{h.creatineHint}</div>
+            </div>
+            <div className="row-center">
+              <button
+                type="button"
+                className={`chip ${todayCreatine?.taken === true ? 'tone-success' : ''}`}
+                aria-pressed={todayCreatine?.taken === true}
+                onClick={() => store.toggleCreatineForDate(todayIso, true)}
+              >
+                <Check size={14} /> {t.common.yes}
+              </button>
+              <button
+                type="button"
+                className={`chip ${todayCreatine?.taken === false ? 'tone-warning' : ''}`}
+                aria-pressed={todayCreatine?.taken === false}
+                onClick={() => store.toggleCreatineForDate(todayIso, false)}
+              >
+                <X size={14} /> {t.common.no}
+              </button>
+            </div>
+          </div>
         </div>
 
         {/* Última sesión */}
@@ -1218,6 +1261,8 @@ export function HoyScreen({
           </div>
         )}
       </div>
+      </div>
+      </div>
     );
   }
 
@@ -1228,6 +1273,18 @@ export function HoyScreen({
   const totalSessionSets = activeSession.blocks.reduce((a, b) => a + b.sets.length, 0);
   const nonEmptyBlocks = activeSession.blocks.filter((b) => b.sets.length > 0);
   const sessionAvgEffort = getSessionAverageEffort(activeSession);
+  const differsFromPrevious =
+    previousSetForCurrentExercise != null &&
+    ((previousSetForCurrentExercise.weightKg !== null &&
+      previousSetForCurrentExercise.weightKg !== weightKg) ||
+      (currentExercise?.measureType === 'time'
+        ? (previousSetForCurrentExercise.durationSec ?? durationSec) !== durationSec
+        : (previousSetForCurrentExercise.reps ?? reps) !== reps));
+  const sessionLog = groupSetsByExercise(activeSession, exMap);
+  const lastBlockDetail =
+    step === 'rate_effort'
+      ? [...activeSession.chatLog].reverse().find((m) => m.text === h.chatBlockDone)?.detail
+      : undefined;
 
   const currentLastPerf = currentExercise
     ? getLastExercisePerformance(currentExercise.id, state.sessions, activeSession.id)
@@ -1287,7 +1344,11 @@ export function HoyScreen({
         </div>
 
         {/* Comandos rápidos */}
-        <div className="chip-scroll">
+        <div
+          className={`chip-scroll ${
+            step === 'log_set' && restTimer.status !== 'idle' ? 'hide-on-phone' : ''
+          }`}
+        >
           <button type="button" className="chip" onClick={() => setShowPendingSheet(true)}>
             <ClipboardList size={14} /> {h.whatsLeft}
           </button>
@@ -1364,27 +1425,8 @@ export function HoyScreen({
         )}
       </div>
 
-      {/* HISTORIAL TIPO CHAT DE LA SESIÓN */}
-      <div className="chat-feed">
-        {activeSession.chatLog.map((msg) => (
-          <div key={msg.id} className={`chat-bubble ${msg.sender}`}>
-            <div className="row-between" style={{ gap: 8 }}>
-              <span className="font-bold">{msg.text}</span>
-              {msg.badge && (
-                <span className={`badge badge-${msg.badgeTone ?? 'info'}`}>{msg.badge}</span>
-              )}
-            </div>
-            {msg.detail && (
-              <div className="text-xs text-secondary" style={{ whiteSpace: 'pre-line' }}>
-                {msg.detail}
-              </div>
-            )}
-            <span className="chat-time">{formatTimeHM(msg.timestamp)}</span>
-          </div>
-        ))}
-        <div ref={chatEndRef} />
-      </div>
-
+      <div className="desk-cols wide-left">
+      <div className="desk-col">
       {/* PANEL INTERACTIVO GUIADO (SIN TECLADO) */}
       <div className="glass-card stack-md" style={{ borderColor: 'var(--glass-border-strong)' }}>
         {/* PASO 1: ¿QUÉ HICISTE? */}
@@ -1405,6 +1447,11 @@ export function HoyScreen({
                 {t.common.skip}
               </button>
             </div>
+            {lastBlockDetail && (
+              <div className="glass-soft text-xs" style={{ padding: '9px 11px', whiteSpace: 'pre-line' }}>
+                {lastBlockDetail}
+              </div>
+            )}
             <div className="grid-5">
               {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
                 <button
@@ -1440,14 +1487,16 @@ export function HoyScreen({
                 ))}
               </div>
             </div>
-            <button
-              type="button"
-              className="btn btn-lg btn-full btn-primary"
-              disabled={ratingEffort === null && ratingEnjoyment === null}
-              onClick={() => handleSubmitRating()}
-            >
-              {h.saveAndContinue}
-            </button>
+            <div className="save-dock">
+              <button
+                type="button"
+                className="btn btn-lg btn-full btn-primary"
+                disabled={ratingEffort === null && ratingEnjoyment === null}
+                onClick={() => handleSubmitRating()}
+              >
+                {h.saveAndContinue}
+              </button>
+            </div>
           </div>
         )}
 
@@ -1821,30 +1870,21 @@ export function HoyScreen({
             {/* Cabecera del ejercicio + siempre visible: última vez y objetivo */}
             <div className="stack-xs">
               <div className="row-between">
-                <div>
-                  <div className="row-center">
-                    <span className="badge badge-info">
-                      {activeDraft.mode === 'circuit'
-                        ? h.roundOf(activeDraft.currentRound, activeDraft.targetSets)
-                        : h.setOf(activeDraft.currentRound, activeDraft.targetSets)}
-                    </span>
-                    {activeDraft.setsLogged.length > 0 && (
-                      <button
-                        type="button"
-                        className="badge badge-muted"
-                        onClick={handleUndoLastSet}
-                        title={h.undoTitle}
-                      >
-                        <Undo2 size={11} /> {h.undo}
-                      </button>
-                    )}
-                  </div>
-                  <div className="font-bold" style={{ fontSize: 18, marginTop: 4 }}>
-                    {currentExercise.name}
-                  </div>
-                  {hasTechnique(currentExercise.id) && (
-                    <button type="button" className="technique-link" onClick={() => setTechniqueEx(currentExercise)}>
-                      <PlayCircle size={16} aria-hidden="true" /> {techniqueLabel(lang)}
+                <div className="row-center">
+                  <span className="badge badge-info">
+                    {activeDraft.mode === 'circuit'
+                      ? h.roundOf(activeDraft.currentRound, activeDraft.targetSets)
+                      : h.setOf(activeDraft.currentRound, activeDraft.targetSets)}
+                  </span>
+                  {activeDraft.setsLogged.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-glass"
+                      onClick={handleUndoLastSet}
+                      title={h.undoTitle}
+                      aria-label={h.undoTitle}
+                    >
+                      <Undo2 size={14} /> <span className="hide-on-small">{h.undo}</span>
                     </button>
                   )}
                 </div>
@@ -1856,20 +1896,35 @@ export function HoyScreen({
                   <RefreshCw size={14} /> {h.change}
                 </button>
               </div>
+              <div className="row-between">
+                <div className="font-bold" style={{ fontSize: 18 }}>
+                  {currentExercise.name}
+                </div>
+                {hasTechnique(currentExercise.id) && (
+                  <button
+                    type="button"
+                    className="technique-link"
+                    style={{ flexShrink: 0 }}
+                    onClick={() => setTechniqueEx(currentExercise)}
+                  >
+                    <PlayCircle size={16} aria-hidden="true" /> {techniqueLabel(lang)}
+                  </button>
+                )}
+              </div>
 
               <div className="glass-soft" style={{ padding: '9px 11px' }}>
                 <div className="row-between text-xs" style={{ gap: 8 }}>
                   <span className="text-muted">{h.lastTime}</span>
                   <span className="font-bold tabular" style={{ textAlign: 'right' }}>
                     {currentLastPerf
-                      ? currentLastPerf.sets
-                          .slice(0, 4)
-                          .map((s) =>
+                      ? summarizeSets(
+                          currentLastPerf.sets.map((s) =>
                             currentExercise.measureType === 'time'
-                              ? `${s.durationSec ?? '?'}s`
+                              ? `${s.durationSec ?? '?'} s`
                               : `${s.reps ?? '?'}×${fw(s.weightKg)}`
-                          )
-                          .join(' / ')
+                          ),
+                          t.common.sets
+                        )
                       : h.firstTime}
                   </span>
                 </div>
@@ -1893,8 +1948,9 @@ export function HoyScreen({
               </div>
             </div>
 
-            {/* Un toque para repetir la serie anterior */}
-            {previousSetForCurrentExercise && (
+            {/* La serie nueva ya viene con los valores de la anterior: guardar es repetirla.
+                El botón solo aparece si los cambiaste y querés volver. */}
+            {previousSetForCurrentExercise && differsFromPrevious && (
               <button
                 type="button"
                 className="btn btn-sm btn-glass btn-full"
@@ -2108,6 +2164,21 @@ export function HoyScreen({
               </div>
             </div>
 
+            {/* Lo opcional queda plegado para que la serie entre en una pantalla */}
+            <button
+              type="button"
+              className="more-toggle"
+              aria-expanded={showMore}
+              onClick={() => setShowMore((v) => !v)}
+            >
+              <span>
+                {h.moreOptions}
+                {fatigue !== 'none' ? ` · ${t.fatigue[fatigue]}` : ''}
+              </span>
+              <ChevronDown size={16} style={{ transform: showMore ? 'rotate(180deg)' : undefined }} />
+            </button>
+            {showMore && (
+              <>
             {/* ¿QUÉ TE FRENÓ? (FATIGA OPCIONAL) */}
             <div className="stack-xs">
               <div className="section-label" style={{ margin: 0 }}>
@@ -2190,17 +2261,6 @@ export function HoyScreen({
               </div>
             )}
 
-            {/* ACCIONES DE GUARDADO */}
-            <div className="stack-xs">
-              <button
-                type="button"
-                className="btn btn-lg btn-primary btn-full"
-                onClick={() => handleSaveSet('none')}
-              >
-                <CheckCircle2 size={20} />
-                {h.saveSet(activeDraft.currentRound, activeDraft.targetSets)}
-              </button>
-
               <div className="grid-3">
                 <button
                   type="button"
@@ -2220,9 +2280,53 @@ export function HoyScreen({
                   {h.closeBlock}
                 </button>
               </div>
+              </>
+            )}
+
+            {/* GUARDAR: siempre a la vista, arriba de la barra de navegación */}
+            <div className="save-dock">
+              <button
+                type="button"
+                className="btn btn-lg btn-primary btn-full"
+                onClick={() => handleSaveSet('none')}
+              >
+                <CheckCircle2 size={20} />
+                {h.saveSet(activeDraft.currentRound, activeDraft.targetSets)}
+              </button>
             </div>
           </div>
         )}
+      </div>
+      </div>
+      <div className="desk-col">
+      {/* LO QUE VA DE LA SESIÓN: una fila por ejercicio, aunque se haya hecho en varios bloques */}
+      {sessionLog.length > 0 && (
+        <div className="glass-card stack-sm">
+          <div className="font-bold">{h.logTitle}</div>
+          {sessionLog.map(({ id, name, sets, isTime }) => (
+            <div key={id} className="session-log-row">
+              <div className="row-between">
+                <span className="font-bold text-sm">{name}</span>
+                <span className="text-xs text-muted">{t.common.sets(sets.length)}</span>
+              </div>
+              <div className="chip-row">
+                {sets.map((s) => (
+                  <span
+                    key={s.id}
+                    className={`solid-metric-pill text-xs ${s.fatigue === 'pain' ? 'is-pain' : ''}`}
+                    title={s.fatigue === 'pain' ? h.badgePain : s.toConfirm ? t.common.toConfirm : undefined}
+                  >
+                    {isTime ? `${s.durationSec ?? '?'} s` : `${fw(s.weightKg)} × ${s.reps ?? '?'}`}
+                    {s.toConfirm ? ' *' : ''}
+                    {s.fatigue === 'pain' ? ' ⚠' : ''}
+                  </span>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      </div>
       </div>
 
       {/* SHEET: MÁQUINA OCUPADA / REEMPLAZOS */}

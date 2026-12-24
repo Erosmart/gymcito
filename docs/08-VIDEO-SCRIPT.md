@@ -2,7 +2,7 @@
 
 Under 3 minutes. Target length **2:55**. Narration is Spanish (Rioplatense, *vos*). English lines are a subtitle suggestion: burn them in, or leave them as the YouTube caption track. Do not read the English aloud.
 
-Film the live preview: https://preview-akfi--gymcito.amplify.app
+Film the live app: https://gymcito.amplify.app
 
 Open on the problem, then the product. Judges score the story as much as the screens. Do not show `private/`, paper reports, `.env`, the AWS console, or the import script’s terminal output.
 

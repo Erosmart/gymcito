@@ -160,6 +160,8 @@ export function PerfilScreen({
         </div>
       </div>
 
+      <div className="desk-cols">
+      <div className="desk-col">
       {/* Cuenta */}
       <div className="glass-card-compact stack-sm">
         <div className="section-label" style={{ margin: 0 }}>
@@ -287,6 +289,8 @@ export function PerfilScreen({
         </div>
       </div>
 
+      </div>
+      <div className="desk-col">
       {/* Datos, objetivo y días */}
       <form className="glass-card stack-md" onSubmit={handleSave} noValidate>
         <div className="font-bold">{pf.aboutYou}</div>
@@ -491,6 +495,8 @@ export function PerfilScreen({
           {pf.seeLanding}
         </button>
       )}
+      </div>
+      </div>
     </div>
   );
 }

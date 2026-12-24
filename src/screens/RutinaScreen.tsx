@@ -155,6 +155,8 @@ export function RutinaScreen({ store, onStartDay, language }: RutinaScreenProps)
         ))}
       </div>
 
+      <div className="desk-cols wide-right">
+      <div className="desk-col">
       {/* Info de rutina + diagnóstico rápido de volumen */}
       <div className="glass-card-compact stack-sm">
         <div className="row-between">
@@ -195,6 +197,8 @@ export function RutinaScreen({ store, onStartDay, language }: RutinaScreenProps)
         </div>
       </div>
 
+      </div>
+      <div className="desk-col">
       {/* Selector de días */}
       <div className="chip-scroll">
         {activeRoutine.days.map((day) => (
@@ -499,6 +503,9 @@ export function RutinaScreen({ store, onStartDay, language }: RutinaScreenProps)
             <Plus size={17} /> {ru.addExerciseTo(currentDay.name)}
           </button>
         )}
+      </div>
+
+      </div>
       </div>
 
       {/* SHEET: AGREGAR EJERCICIO AL DÍA */}

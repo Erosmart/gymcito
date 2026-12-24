@@ -97,7 +97,10 @@ export function CuerpoScreen({ store, language, studyAvailable = false, guest = 
   const PERIMETER_REFERENCES = state.reference.perimeterReferences;
   const isDemoReference = Boolean(state.reference.isDemo);
   const referenceYear = ANTHROPOMETRY_2023.date?.slice(0, 4) || '2023';
-  const weightReferenceKg = parseReferenceKg(PERIMETER_REFERENCES.weightKg);
+  // El informe de ejemplo no es del usuario: sus valores no se muestran como referencia.
+  const weightReferenceKg = isDemoReference
+    ? undefined
+    : parseReferenceKg(PERIMETER_REFERENCES.weightKg);
 
   const [showAddSheet, setShowAddSheet] = useState(false);
   const [showStudySheet, setShowStudySheet] = useState(false);
@@ -155,6 +158,17 @@ export function CuerpoScreen({ store, language, studyAvailable = false, guest = 
           m.pantorrilla
       ) ?? sortedMeasurements[0],
     [sortedMeasurements]
+  );
+
+  const hasPerimeters = Boolean(
+    latestWithPerimeters &&
+      (latestWithPerimeters.brazoRelajado ||
+        latestWithPerimeters.brazoTension ||
+        latestWithPerimeters.cintura ||
+        latestWithPerimeters.cadera ||
+        latestWithPerimeters.musloMaximo ||
+        latestWithPerimeters.musloMedio ||
+        latestWithPerimeters.pantorrilla)
   );
 
   const weeklyWeight = useMemo(
@@ -314,6 +328,8 @@ export function CuerpoScreen({ store, language, studyAvailable = false, guest = 
         </div>
       )}
 
+      <div className="desk-cols">
+      <div className="desk-col">
       {/* Proteína diaria */}
       <div className="glass-card-compact stack-xs">
         <div className="row-between">
@@ -409,7 +425,9 @@ export function CuerpoScreen({ store, language, studyAvailable = false, guest = 
             <Scale size={18} color="var(--accent-primary)" />
             <span className="font-bold">{cu.bodyWeight}</span>
           </div>
-          <span className="badge badge-info">{cu.reportRef(PERIMETER_REFERENCES.weightKg)}</span>
+          {!isDemoReference && (
+            <span className="badge badge-info">{cu.reportRef(PERIMETER_REFERENCES.weightKg)}</span>
+          )}
         </div>
 
         <div className="grid-3">
@@ -435,7 +453,7 @@ export function CuerpoScreen({ store, language, studyAvailable = false, guest = 
                 : '—'}
             </span>
             <span className="solid-unit">
-              {cu.vsBase(baseline2023 ? baseline2023.date.slice(0, 4) : referenceYear)}
+              {baseline2023 ? cu.vsBase(baseline2023.date.slice(0, 4)) : `${cu.thChange} (kg)`}
             </span>
           </div>
         </div>
@@ -459,6 +477,8 @@ export function CuerpoScreen({ store, language, studyAvailable = false, guest = 
         />
       </div>
 
+      </div>
+      <div className="desk-col">
       {/* Tabla comparativa de perímetros */}
       <div className="glass-card stack-sm">
         <div className="row-between">
@@ -466,12 +486,16 @@ export function CuerpoScreen({ store, language, studyAvailable = false, guest = 
             <Ruler size={18} color="var(--accent-secondary)" />
             <span className="font-bold">{cu.perimeters}</span>
           </div>
-          <span className="text-xs text-muted">
-            {baseline2023 ? formatDateShort(baseline2023.date) : ''} vs{' '}
-            {latestWithPerimeters ? formatDateShort(latestWithPerimeters.date) : ''}
-          </span>
+          {hasPerimeters && baseline2023 && latestWithPerimeters && (
+            <span className="text-xs text-muted">
+              {formatDateShort(baseline2023.date)} vs {formatDateShort(latestWithPerimeters.date)}
+            </span>
+          )}
         </div>
 
+        {!hasPerimeters ? (
+          <p className="text-sm text-secondary" style={{ margin: 0 }}>{cu.noPerimeters}</p>
+        ) : (
         <table className="data-table">
           <thead>
             <tr>
@@ -479,7 +503,7 @@ export function CuerpoScreen({ store, language, studyAvailable = false, guest = 
               <th>{baseline2023 ? baseline2023.date.slice(0, 4) : referenceYear}</th>
               <th>{cu.thLatest}</th>
               <th>{cu.thChange}</th>
-              <th>{cu.thRef}</th>
+              {!isDemoReference && <th>{cu.thRef}</th>}
             </tr>
           </thead>
           <tbody>
@@ -488,14 +512,14 @@ export function CuerpoScreen({ store, language, studyAvailable = false, guest = 
               <td>{fmtNum(baseline2023?.brazoRelajado)}</td>
               <td className="font-bold">{fmtNum(latestWithPerimeters?.brazoRelajado)}</td>
               <td>{fmtDelta(latestWithPerimeters?.brazoRelajado, baseline2023?.brazoRelajado)}</td>
-              <td className="text-muted">—</td>
+              {!isDemoReference && <td className="text-muted">—</td>}
             </tr>
             <tr>
               <td>{cu.armFlexed}</td>
               <td>{fmtNum(baseline2023?.brazoTension)}</td>
               <td className="font-bold">{fmtNum(latestWithPerimeters?.brazoTension)}</td>
               <td>{fmtDelta(latestWithPerimeters?.brazoTension, baseline2023?.brazoTension)}</td>
-              <td className="text-muted">{cu.armDiffRef}</td>
+              {!isDemoReference && <td className="text-muted">{cu.armDiffRef}</td>}
             </tr>
             <tr>
               <td className="text-muted">{cu.armDiff}</td>
@@ -504,7 +528,7 @@ export function CuerpoScreen({ store, language, studyAvailable = false, guest = 
                 {fmtNum(latestArmDiff)}
               </td>
               <td>{fmtDelta(latestArmDiff, baseArmDiff)}</td>
-              <td className="text-muted">{PERIMETER_REFERENCES.brazoDiff}</td>
+              {!isDemoReference && <td className="text-muted">{PERIMETER_REFERENCES.brazoDiff}</td>}
             </tr>
             <tr>
               <td>{cu.waist}</td>
@@ -514,38 +538,39 @@ export function CuerpoScreen({ store, language, studyAvailable = false, guest = 
                 {latestWithPerimeters?.conditions.toConfirm ? '*' : ''}
               </td>
               <td>{fmtDelta(latestWithPerimeters?.cintura, baseline2023?.cintura)}</td>
-              <td className="text-muted">{PERIMETER_REFERENCES.cintura}</td>
+              {!isDemoReference && <td className="text-muted">{PERIMETER_REFERENCES.cintura}</td>}
             </tr>
             <tr>
               <td>{cu.hip}</td>
               <td>{fmtNum(baseline2023?.cadera)}</td>
               <td className="font-bold">{fmtNum(latestWithPerimeters?.cadera)}</td>
               <td>{fmtDelta(latestWithPerimeters?.cadera, baseline2023?.cadera)}</td>
-              <td className="text-muted">{PERIMETER_REFERENCES.cadera}</td>
+              {!isDemoReference && <td className="text-muted">{PERIMETER_REFERENCES.cadera}</td>}
             </tr>
             <tr>
               <td>{cu.thighMax}</td>
               <td>{fmtNum(baseline2023?.musloMaximo)}</td>
               <td className="font-bold">{fmtNum(latestWithPerimeters?.musloMaximo)}</td>
               <td>{fmtDelta(latestWithPerimeters?.musloMaximo, baseline2023?.musloMaximo)}</td>
-              <td className="text-muted">{PERIMETER_REFERENCES.musloMaximo}</td>
+              {!isDemoReference && <td className="text-muted">{PERIMETER_REFERENCES.musloMaximo}</td>}
             </tr>
             <tr>
               <td>{cu.thighMid}</td>
               <td>{fmtNum(baseline2023?.musloMedio)}</td>
               <td className="font-bold">{fmtNum(latestWithPerimeters?.musloMedio)}</td>
               <td>{fmtDelta(latestWithPerimeters?.musloMedio, baseline2023?.musloMedio)}</td>
-              <td className="text-muted">{PERIMETER_REFERENCES.musloMedio}</td>
+              {!isDemoReference && <td className="text-muted">{PERIMETER_REFERENCES.musloMedio}</td>}
             </tr>
             <tr>
               <td>{cu.calf}</td>
               <td>{fmtNum(baseline2023?.pantorrilla)}</td>
               <td className="font-bold">{fmtNum(latestWithPerimeters?.pantorrilla)}</td>
               <td>{fmtDelta(latestWithPerimeters?.pantorrilla, baseline2023?.pantorrilla)}</td>
-              <td className="text-muted">{PERIMETER_REFERENCES.pantorrilla}</td>
+              {!isDemoReference && <td className="text-muted">{PERIMETER_REFERENCES.pantorrilla}</td>}
             </tr>
           </tbody>
         </table>
+        )}
       </div>
 
       {/* Historial de mediciones y fotos */}
@@ -653,6 +678,9 @@ export function CuerpoScreen({ store, language, studyAvailable = false, guest = 
         )}
       </div>
 
+      {/* Informe y plan propios: con el de ejemplo no se muestran */}
+      {!isDemoReference && (
+      <>
       {/* Antropometría 2023 (línea de base) */}
       <div className="glass-card-compact stack-xs">
         <button
@@ -663,7 +691,6 @@ export function CuerpoScreen({ store, language, studyAvailable = false, guest = 
         >
           <span className="row-center font-bold text-sm" style={{ textAlign: 'left' }}>
             {cu.anthroTitle(referenceYear)}
-            {isDemoReference && <span className="badge badge-warning">{t.common.sampleData}</span>}
           </span>
           {showAnthro2023 ? <ChevronUp size={17} /> : <ChevronDown size={17} />}
         </button>
@@ -704,11 +731,6 @@ export function CuerpoScreen({ store, language, studyAvailable = false, guest = 
             <div className="text-xs text-secondary">
               <strong>{cu.reportGoal}</strong> {ANTHROPOMETRY_2023.goalSummary}
             </div>
-            {isDemoReference && ANTHROPOMETRY_2023.note && (
-              <div className="text-xs" style={{ color: 'var(--warning)' }}>
-                {ANTHROPOMETRY_2023.note}
-              </div>
-            )}
             <div className="text-xs text-muted">
               {cu.skinfolds}{' '}
               {ANTHROPOMETRY_2023.skinfolds.map((s) => `${s.name} ${s.mm}`).join(' · ')}
@@ -727,7 +749,6 @@ export function CuerpoScreen({ store, language, studyAvailable = false, guest = 
         >
           <span className="row-center font-bold text-sm" style={{ textAlign: 'left' }}>
             {cu.nutritionTitle(referenceYear)}
-            {isDemoReference && <span className="badge badge-warning">{t.common.sampleData}</span>}
           </span>
           {showNutrition2023 ? <ChevronUp size={17} /> : <ChevronDown size={17} />}
         </button>
@@ -755,6 +776,11 @@ export function CuerpoScreen({ store, language, studyAvailable = false, guest = 
             </p>
           </div>
         )}
+      </div>
+
+      </>
+      )}
+      </div>
       </div>
 
       {/* LIGHTBOX DE FOTO */}

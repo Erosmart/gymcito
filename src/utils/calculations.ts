@@ -512,7 +512,7 @@ export function getWeeklySetsByMuscle(
         if (set.rir) {
           const opt = RIR_OPTIONS.find((r) => r.value === set.rir);
           if (opt) {
-            entry.rirSum += opt.numericValue;
+            entry.rirSum += Math.max(0, opt.numericValue); // fallo = 0 en reserva
             entry.rirCount += 1;
           }
         }

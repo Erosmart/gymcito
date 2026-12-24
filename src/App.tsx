@@ -208,8 +208,21 @@ export function App() {
     );
   }
 
+  // El coach necesita cuenta: sin sesión, en Hoy aparece "Iniciar sesión" arriba y nada flota.
+  const showCoach = activeTab === 'hoy' && signedIn;
+  // Un invitado pasa al login; lo cargado sin cuenta se sube al crearla.
+  const requestSignIn = () => {
+    writeGuestFlag(false);
+    setGuest(false);
+    setScreen('auth');
+  };
+
   return (
-    <div className="app-shell">
+    <div
+      className={`app-shell ${showCoach ? 'has-coach' : ''} ${
+        activeTab === 'hoy' && store.activeSession ? 'in-session' : ''
+      }`}
+    >
       {signedIn && <SyncPill status={sync.status} language={language} />}
       <main className="app-main">
         {store.storageWarning && (
@@ -233,6 +246,7 @@ export function App() {
             preselectedDayId={preselectedDayId}
             onClearPreselectedDay={() => setPreselectedDayId(null)}
             onResumeOnboarding={resumeOnboarding}
+            onRequestSignIn={guest && !signedIn ? requestSignIn : undefined}
           />
         )}
         {activeTab === 'rutina' && (
@@ -260,17 +274,12 @@ export function App() {
         )}
       </main>
 
-      {activeTab === 'hoy' && auth.status !== 'disabled' && (
+      {showCoach && (
         <Suspense fallback={null}>
           <LazyVoiceCoachButton
             store={store}
             language={language}
-            onRequestSignIn={() => {
-              // Un invitado pasa al login; lo cargado sin cuenta se sube al crearla.
-              writeGuestFlag(false);
-              setGuest(false);
-              setScreen('auth');
-            }}
+            onRequestSignIn={requestSignIn}
           />
         </Suspense>
       )}

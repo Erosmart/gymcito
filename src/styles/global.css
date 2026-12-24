@@ -17,7 +17,8 @@ body {
   font-size: 15px;
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
-  overflow-x: hidden;
+  /* clip y no hidden: con hidden, body pasa a ser contenedor de scroll y nada queda fijo (sticky). */
+  overflow-x: clip;
 }
 
 ::selection {
@@ -776,45 +777,6 @@ textarea:focus-visible {
   gap: 14px;
 }
 
-/* Chat guiado (Pantalla Hoy) */
-.chat-feed {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.chat-bubble {
-  max-width: 90%;
-  padding: 11px 14px;
-  border-radius: 18px;
-  font-size: 14px;
-  line-height: 1.4;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.chat-bubble.app {
-  align-self: flex-start;
-  background: var(--glass-bg-strong);
-  border: 1px solid var(--glass-border);
-  border-bottom-left-radius: 6px;
-}
-
-.chat-bubble.user {
-  align-self: flex-end;
-  background: rgb(var(--navy));
-  border: 1px solid rgb(var(--navy));
-  color: rgb(var(--navy-ink));
-  border-bottom-right-radius: 6px;
-}
-
-.chat-time {
-  font-size: 11px;
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-}
-
 /* Sticky Session HUD */
 .session-hud {
   position: sticky;
@@ -1167,4 +1129,191 @@ textarea:focus-visible {
 .study-row .input {
   width: 100%;
   min-width: 0;
+}
+
+/* ---- Sesión: guardar siempre a la vista y lista por ejercicio ---- */
+.save-dock {
+  position: sticky;
+  bottom: calc(var(--nav-height) + env(safe-area-inset-bottom, 0px));
+  z-index: 20;
+  margin: 0 -10px -12px;
+  padding: 8px 10px 12px;
+  border-radius: var(--radius-lg);
+  background: rgb(var(--surface));
+}
+
+.save-dock .btn {
+  min-height: 56px;
+}
+
+.more-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 4px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--accent-primary);
+  text-align: left;
+}
+
+.session-log-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid rgb(var(--line));
+}
+
+.solid-metric-pill.is-pain {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+/* El coach flota abajo a la derecha: se le deja lugar para que no tape nada. */
+.app-shell.has-coach .app-main {
+  padding-bottom: calc(var(--nav-height) + 112px);
+}
+
+.app-shell.in-session .voice-coach__write {
+  width: 52px;
+  padding: 0;
+  justify-content: center;
+}
+
+.app-shell.in-session .voice-coach__write span {
+  display: none;
+}
+
+.app-shell.in-session .voice-coach__mic {
+  width: 56px;
+  height: 56px;
+}
+
+.app-shell.has-coach.in-session .save-dock {
+  padding-right: 118px;
+}
+
+@media (max-width: 639px) {
+  .hide-on-phone {
+    display: none;
+  }
+}
+
+@media (max-width: 375px) {
+  .hide-on-small {
+    display: none;
+  }
+}
+
+/* ---- Computadora y tablet ---- */
+.desk-cols,
+.desk-col {
+  display: contents;
+}
+
+@media (min-width: 640px) {
+  .app-shell,
+  .bottom-nav {
+    max-width: 720px;
+  }
+
+  .sheet-backdrop {
+    align-items: center;
+    padding: 20px;
+  }
+
+  .sheet-panel {
+    max-width: 620px;
+    border-bottom: 1px solid var(--glass-border);
+    border-radius: 24px;
+  }
+
+  .sheet-handle {
+    display: none;
+  }
+}
+
+@media (min-width: 1000px) {
+  .app-shell {
+    --nav-height: 0px;
+    max-width: 1280px;
+    padding-left: 220px;
+  }
+
+  .app-main {
+    padding: 28px 28px 48px;
+    gap: 18px;
+  }
+
+  .bottom-nav {
+    top: 0;
+    left: max(0px, calc(50% - 640px));
+    transform: none;
+    width: 208px;
+    height: auto;
+    padding: 32px 14px;
+    border-top: 0;
+    background: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    grid-template-columns: 1fr;
+    align-content: start;
+    gap: 6px;
+  }
+
+  .nav-item {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 10px;
+    min-height: 48px;
+    padding: 0 6px;
+    border-radius: var(--radius-md);
+    font-size: 15px;
+  }
+
+  .nav-item:hover {
+    background: rgb(var(--surface-2));
+  }
+
+  .nav-live-dot {
+    top: 8px;
+    left: 40px;
+    right: auto;
+  }
+
+  .desk-cols {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+    align-items: start;
+  }
+
+  .desk-cols.wide-left {
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  }
+
+  .desk-cols.wide-right {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+  }
+
+  .desk-col {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+  }
+
+  .card-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+    gap: 10px;
+  }
+
+  .app-shell.has-coach.in-session .save-dock {
+    padding-right: 10px;
+  }
 }

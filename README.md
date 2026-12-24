@@ -6,8 +6,7 @@ It is entered in the AWS **Amplify Your Ideas** hackathon (deadline 15 January 2
 
 | | |
 | --- | --- |
-| Live preview | https://preview-akfi--gymcito.amplify.app |
-| Production (when promoted) | https://gymcito.amplify.app |
+| Live app | https://gymcito.amplify.app |
 | Code | https://github.com/Erosmart/gymcito |
 
 Built with [Claude Code](https://docs.anthropic.com/en/docs/claude-code) using the `aws-amplify` skill installed through the AWS Agent Toolkit. The install note is in [`docs/evidencia/`](docs/evidencia/README.md).
@@ -135,7 +134,7 @@ You need the AWS CLI v2 with the `amplifygen3` command, and a session from `aws 
 aws amplifygen3 deploy
 ```
 
-That publishes the **preview** environment. The public URL is on the `Visit:` line of the output. The current preview is https://preview-akfi--gymcito.amplify.app.
+Without `--env production` the command publishes a preview. The live app is https://gymcito.amplify.app, deployed with `aws amplifygen3 deploy --env production`.
 
 ```bash
 aws amplifygen3 deploy --env production
@@ -208,7 +207,7 @@ Judging weights each of these at 25 percent: technical innovation, quality and e
 | --- | --- |
 | `aws-amplify` skill installed with the AWS Agent Toolkit and used to build the app | Done in Claude Code. Evidence: `docs/evidencia/` |
 | Deployed on Amplify, aimed at the free tier | Preview is live. Confirm the plan in the account. [TODO] |
-| Public URL up for judging (18 Jan–8 Feb 2027) | https://preview-akfi--gymcito.amplify.app — do not delete or pause it |
+| Public URL up for judging (18 Jan–8 Feb 2027) | https://gymcito.amplify.app — do not delete or pause it |
 | Public GitHub repo and a README that can run the app | https://github.com/Erosmart/gymcito |
 | Demo video under 3 minutes, opening with the problem | Script: [`docs/08-VIDEO-SCRIPT.md`](docs/08-VIDEO-SCRIPT.md). [TODO: record and upload] |
 | Builder Center article, 500+ words, in English | [`docs/07-ARTICLE.md`](docs/07-ARTICLE.md). [TODO: personal lines and screenshots, then submit] |
@@ -228,4 +227,4 @@ THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR I
 
 ## Resumen en español
 
-Gymcito es un registro de entrenamiento para usar con una mano entre series. Anota cada serie, el esfuerzo del 1 al 10, el peso y las medidas del cuerpo, y si el día cumplió la proteína y la creatina. Sin señal sigue andando: guarda en el teléfono y, con cuenta, sincroniza un documento por usuario en Postgres de AWS Amplify, con seguridad por fila. La vista previa está en https://preview-akfi--gymcito.amplify.app y el código en https://github.com/Erosmart/gymcito. El entrenador de voz con ElevenLabs está en desarrollo, detrás de una ruta `/api` que solo atiende a quien inició sesión. Los datos personales no están en el repositorio: viven en `private/` y se suben a una sola cuenta con `scripts/import-private-data.mjs`. Categoría del hackathon: `#daily-life-enhancement`. Licencia MIT.
+Gymcito es un registro de entrenamiento para usar con una mano entre series. Anota cada serie, el esfuerzo del 1 al 10, el peso y las medidas del cuerpo, y si el día cumplió la proteína y la creatina. Sin señal sigue andando: guarda en el teléfono y, con cuenta, sincroniza un documento por usuario en Postgres de AWS Amplify, con seguridad por fila. La app está en https://gymcito.amplify.app y el código en https://github.com/Erosmart/gymcito. El entrenador de voz con ElevenLabs está en desarrollo, detrás de una ruta `/api` que solo atiende a quien inició sesión. Los datos personales no están en el repositorio: viven en `private/` y se suben a una sola cuenta con `scripts/import-private-data.mjs`. Categoría del hackathon: `#daily-life-enhancement`. Licencia MIT.

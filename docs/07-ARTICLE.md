@@ -4,7 +4,7 @@
 
 Gymcito logs a gym session in the minute between sets: each set’s weight and reps, an effort score from 1 to 10, body weight and circumferences, and whether the day hit a protein goal and a creatine dose. It suggests the next working weight from the last session. The screens are in Spanish and English, built for one hand, and they keep working when the gym has no signal.
 
-The preview is https://preview-akfi--gymcito.amplify.app. Production will be https://gymcito.amplify.app. The code is https://github.com/Erosmart/gymcito. The category is `#daily-life-enhancement`.
+The app is live at https://gymcito.amplify.app. The code is https://github.com/Erosmart/gymcito. The category is `#daily-life-enhancement`.
 
 I built it in Claude Code with Vite, React, and TypeScript, on AWS Amplify Gen 3: static hosting, email sign-in, and managed Postgres. One table, `user_state`, holds one JSON document per user and a `revision` number. Row level security lets that user touch only their row. The browser keeps a `localStorage` copy, uploads when the network returns, and does not overwrite a newer save from another device. A service worker caches the production build for offline use.
 
