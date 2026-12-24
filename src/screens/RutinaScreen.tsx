@@ -5,14 +5,16 @@ import {
   Check,
   Edit3,
   Play,
+  PlayCircle,
   Plus,
   Search,
   Trash2,
 } from 'lucide-react';
 import { BottomSheet } from '../components/BottomSheet';
+import { TechniqueSheet, hasTechnique, techniqueLabel } from '../components/TechniquePanel';
 import { APP_COPY, detectLanguage } from '../i18n/appCopy';
 import type { GymStore } from '../store/useGymStore';
-import type { AppLanguage, MuscleGroup, SplitGroup } from '../types/gym';
+import type { AppLanguage, Exercise, MuscleGroup, SplitGroup } from '../types/gym';
 import {
   computeExerciseSuggestion,
   formatWeight,
@@ -50,6 +52,7 @@ export function RutinaScreen({ store, onStartDay, language }: RutinaScreenProps)
     activeRoutine?.days[0]?.id ?? ''
   );
   const [editing, setEditing] = useState(false);
+  const [techniqueEx, setTechniqueEx] = useState<Exercise | null>(null);
   const [showAddExSheet, setShowAddExSheet] = useState(false);
   const [showNewRoutineSheet, setShowNewRoutineSheet] = useState(false);
   const [showAddDaySheet, setShowAddDaySheet] = useState(false);
@@ -323,6 +326,12 @@ export function RutinaScreen({ store, onStartDay, language }: RutinaScreenProps)
                         : `${planned.repMin ?? 8}–${planned.repMax ?? 12}`}
                   </span>
                 </div>
+
+                {!editing && hasTechnique(ex.id) && (
+                  <button type="button" className="technique-link" style={{ alignSelf: 'flex-start' }} onClick={() => setTechniqueEx(ex)}>
+                    <PlayCircle size={16} aria-hidden="true" /> {techniqueLabel(lang)}
+                  </button>
+                )}
 
                 {!editing ? (
                   <div className="row-between text-xs text-muted">
@@ -664,6 +673,7 @@ export function RutinaScreen({ store, onStartDay, language }: RutinaScreenProps)
           </button>
         </div>
       </BottomSheet>
+      <TechniqueSheet exercise={techniqueEx} language={lang} onClose={() => setTechniqueEx(null)} />
     </div>
   );
 }

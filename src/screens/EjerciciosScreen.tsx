@@ -4,12 +4,14 @@ import {
   AlertTriangle,
   Award,
   Check,
+  PlayCircle,
   Plus,
   Search,
   TrendingUp,
 } from 'lucide-react';
 import { BottomSheet } from '../components/BottomSheet';
 import { MiniChart } from '../components/MiniChart';
+import { TechniquePanel, hasTechnique, techniqueLabel } from '../components/TechniquePanel';
 import { APP_COPY, detectLanguage } from '../i18n/appCopy';
 import type { GymStore } from '../store/useGymStore';
 import type {
@@ -317,8 +319,13 @@ export function EjerciciosScreen({ store, language }: EjerciciosScreenProps) {
                 )}
               </div>
 
-              {(rec || sessionsCount > 0 || hasConfirm || hasPain) && (
+              {(hasTechnique(ex.id) || rec || sessionsCount > 0 || hasConfirm || hasPain) && (
                 <div className="chip-row" style={{ marginTop: 8 }}>
+                  {hasTechnique(ex.id) && (
+                    <span className="badge badge-info">
+                      <PlayCircle size={12} /> {techniqueLabel(lang)}
+                    </span>
+                  )}
                   {rec && rec.best1RM > 0 && (
                     <span className="badge badge-info">{ej.est1rmBadge(rec.best1RM)}</span>
                   )}
@@ -359,6 +366,8 @@ export function EjerciciosScreen({ store, language }: EjerciciosScreenProps) {
               <span className="badge badge-muted">{t.equipment[selectedEx.equipment]}</span>
               <span className="badge badge-muted">{t.measureTypes[selectedEx.measureType]}</span>
             </div>
+
+            {hasTechnique(selectedEx.id) && <TechniquePanel exercise={selectedEx} language={lang} />}
 
             {/* Récords y esfuerzo promedio en alto contraste */}
             <div className="grid-3">

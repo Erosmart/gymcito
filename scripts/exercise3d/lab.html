@@ -1,0 +1,29 @@
+<!doctype html><meta charset="utf8"><title>Laboratorio de técnica</title>
+<style>body{margin:0;background:#eef2f8;font:13px system-ui}#g{display:flex;flex-wrap:wrap}figure{margin:0;position:relative}figcaption{position:absolute;left:6px;top:4px;color:#223}</style>
+<div id="g"></div>
+<script type="module">
+// Hoja de control: ?ids=a,b&views=az:el,az:el&p=0,1&s=300 (sin ids: todos)
+import { loadHuman } from '/src/exercise3d/figure.ts';
+import { Stage } from '/src/exercise3d/stage.ts';
+import { DEMOS } from '/src/exercise3d/demos.ts';
+const q = new URLSearchParams(location.search), s = +(q.get('s') || 300);
+const ids = q.get('ids')?.split(',') ?? Object.keys(DEMOS), ps = (q.get('p') || '0,1').split(',').map(Number);
+const cv = document.createElement('canvas'), st = new Stage(cv, await loadHuman());
+st.renderer.setPixelRatio(1); st.resize(s, s);
+if (q.get('m')) DEMOS.m = null;
+for (const id of ids) {
+  if (!DEMOS[id]) { document.body.append('FALTA ' + id); continue; }
+  st.load(DEMOS[id]);
+  if (q.get('mus')) st.figure.setMuscles(Object.fromEntries(q.get('mus').split(',').map(x => [x, 1])));
+  if (q.get('zoom')) st.setZoom(+q.get('zoom'));
+  if (q.get('c')) { st.center.set(...q.get('c').split(',').map(Number)); }
+  const vs = q.get('views') ? q.get('views').split(',').map(v => v.split(':').map(Number)) : [[DEMOS[id].view.az, DEMOS[id].view.el]];
+  for (const v of vs) for (const p of ps) {
+    st.view(...v); st.render(p, +(q.get('rep')||0));
+    const f = document.createElement('figure'), i = new Image(s, s), c = document.createElement('figcaption');
+    i.src = cv.toDataURL(); const e = st.figure.reachError; c.textContent = `${id} p${p}` + (e > .006 ? ` ⚠${(e*100).toFixed(1)}cm` : ''); if (e > .006) c.style.color = 'red';
+    f.append(i, c); g.append(f);
+  }
+}
+document.title = 'listo';
+</script>

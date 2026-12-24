@@ -13,6 +13,7 @@ import {
   Lightbulb,
   ListChecks,
   Play,
+  PlayCircle,
   Plus,
   RefreshCw,
   Search,
@@ -25,6 +26,7 @@ import {
   X,
 } from 'lucide-react';
 import { BottomSheet } from '../components/BottomSheet';
+import { TechniqueSheet, hasTechnique, techniqueLabel } from '../components/TechniquePanel';
 import { useRestTimer } from '../hooks/useRestTimer';
 import { useWakeLock } from '../hooks/useWakeLock';
 import { APP_COPY, detectLanguage } from '../i18n/appCopy';
@@ -202,6 +204,7 @@ export function HoyScreen({
   const [step, setStep] = useState<GuideStep>(() =>
     restored?.activeDraft ? 'log_set' : 'pick_exercise'
   );
+  const [techniqueEx, setTechniqueEx] = useState<Exercise | null>(null);
   const [pendingExercise, setPendingExercise] = useState<Exercise | null>(null);
   const [warningText, setWarningText] = useState<string | null>(null);
   const [circuitSelection, setCircuitSelection] = useState<string[]>([]);
@@ -1839,6 +1842,11 @@ export function HoyScreen({
                   <div className="font-bold" style={{ fontSize: 18, marginTop: 4 }}>
                     {currentExercise.name}
                   </div>
+                  {hasTechnique(currentExercise.id) && (
+                    <button type="button" className="technique-link" onClick={() => setTechniqueEx(currentExercise)}>
+                      <PlayCircle size={16} aria-hidden="true" /> {techniqueLabel(lang)}
+                    </button>
+                  )}
                 </div>
                 <button
                   type="button"
@@ -2615,6 +2623,7 @@ export function HoyScreen({
           )}
         </div>
       </BottomSheet>
+      <TechniqueSheet exercise={techniqueEx} language={lang} onClose={() => setTechniqueEx(null)} />
     </div>
   );
 }
