@@ -475,17 +475,35 @@
   },
   {
     "id": "banca-isquios",
-    "name": "Banca de isquios",
+    "name": "Camilla de isquios (acostado)",
     "primaryMuscle": "isquios",
     "secondaryMuscles": [],
     "equipment": "maquina",
     "measureType": "reps",
     "replacementIds": [
+      "sillon-isquios",
       "peso-muerto-rumano"
     ],
     "defaultRestSec": 120,
     "defaultRepMin": 10,
-    "defaultRepMax": 12
+    "defaultRepMax": 12,
+    "notes": "Curl femoral acostado boca abajo. Hasta el 16/12/2026 figuraba como \"Banca de isquios\". No comparar pesos con el sillón de isquios (sentado)."
+  },
+  {
+    "id": "sillon-isquios",
+    "name": "Sillón de isquios (sentado)",
+    "primaryMuscle": "isquios",
+    "secondaryMuscles": [],
+    "equipment": "maquina",
+    "measureType": "reps",
+    "replacementIds": [
+      "banca-isquios",
+      "peso-muerto-rumano"
+    ],
+    "defaultRestSec": 120,
+    "defaultRepMin": 10,
+    "defaultRepMax": 12,
+    "notes": "Curl femoral sentado. Ejercicio distinto de la camilla (acostado): los pesos no se comparan entre una máquina y la otra."
   },
   {
     "id": "patada-gluteos-polea",
@@ -744,5 +762,56 @@
     "defaultRestSec": 60,
     "defaultRepMin": 15,
     "defaultRepMax": 20
+  },
+  {
+    "id": "dominadas-negativas",
+    "name": "Dominadas negativas",
+    "primaryMuscle": "espalda",
+    "secondaryMuscles": [
+      "biceps"
+    ],
+    "equipment": "peso_corporal",
+    "measureType": "reps",
+    "replacementIds": [
+      "dominadas-asistidas",
+      "jalon-pecho"
+    ],
+    "defaultRestSec": 120,
+    "defaultRepMin": 3,
+    "defaultRepMax": 5,
+    "notes": "Subir con salto o banco y bajar en 3 a 5 segundos. Si no se controla la bajada, dejar un pie apoyado."
+  },
+  {
+    "id": "press-militar-mancuernas",
+    "name": "Press militar con mancuernas",
+    "primaryMuscle": "hombros",
+    "secondaryMuscles": [
+      "triceps"
+    ],
+    "equipment": "mancuernas",
+    "measureType": "reps",
+    "replacementIds": [
+      "press-militar-maquina"
+    ],
+    "defaultRestSec": 120,
+    "defaultRepMin": 8,
+    "defaultRepMax": 12,
+    "notes": "Respaldo casi vertical y espalda apoyada. El peso se anota por mano."
+  },
+  {
+    "id": "triceps-polea-barra",
+    "name": "Extensión de tríceps en polea con barra",
+    "primaryMuscle": "triceps",
+    "secondaryMuscles": [],
+    "equipment": "polea",
+    "measureType": "reps",
+    "replacementIds": [
+      "press-frances",
+      "fondera"
+    ],
+    "defaultRestSec": 90,
+    "defaultRepMin": 10,
+    "defaultRepMax": 12,
+    "notes": "Codos pegados al cuerpo; solo se mueve el antebrazo."
   }
 ]

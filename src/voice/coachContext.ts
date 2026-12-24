@@ -5,7 +5,7 @@
  * Es una función pura sobre el estado de la app: no toca el store ni la red, así se puede probar
  * sola (scripts/check-coach-context.mjs) y se arma en el momento de tocar el micrófono.
  */
-import type { AppLanguage, AppState, Exercise, RoutineDay, Session } from '../types/gym';
+import type { AppLanguage, AppState, Exercise, Routine, RoutineDay, Session } from '../types/gym';
 import { computeExerciseSuggestion, getTodayISO } from '../utils/calculations';
 
 export type CoachCase = 'in_session' | 'trained_today' | 'propose_day' | 'no_routine';
@@ -30,7 +30,42 @@ interface NextStep {
   weightKg: number | null;
 }
 
-/** Día de la rutina que toca: el de la sesión en curso o el siguiente al último terminado. */
+/** Última vez (startTime) que se terminó una sesión de ese día. Las cargadas por chat a veces solo traen el nombre. */
+function lastDoneAt(day: RoutineDay, finished: Session[]): string {
+  const name = day.name.toLowerCase();
+  const hit = finished.find(
+    (s) => s.routineDayId === day.id || (!s.routineDayId && s.routineDayName.toLowerCase().startsWith(name))
+  );
+  return hit?.startTime ?? '';
+}
+
+/**
+ * Día que toca hoy en una rutina, sin sesión en curso.
+ * Si la rutina tiene días de tren superior e inferior, se alternan: después de una sesión de
+ * superior (de la rutina que sea, o libre) va inferior y al revés; entre los días de ese grupo,
+ * el que se hizo hace más tiempo. Si no, sigue el orden de la rutina.
+ */
+export function pickNextRoutineDay(routine: Routine, sessions: Session[]): RoutineDay | undefined {
+  const days = [...routine.days].sort((a, b) => a.order - b.order);
+  if (days.length === 0) return undefined;
+  const finished = sessions
+    .filter((s) => s.endTime)
+    .sort((a, b) => b.startTime.localeCompare(a.startTime));
+  const last = finished[0];
+  const hasSplit = days.some((d) => d.splitGroup === 'upper') && days.some((d) => d.splitGroup === 'lower');
+  if (last && hasSplit && (last.splitGroup === 'upper' || last.splitGroup === 'lower')) {
+    const want = last.splitGroup === 'upper' ? 'lower' : 'upper';
+    return days
+      .filter((d) => d.splitGroup === want)
+      .sort((a, b) => lastDoneAt(a, finished).localeCompare(lastDoneAt(b, finished)) || a.order - b.order)[0];
+  }
+  const lastInRoutine = finished.find((s) => s.routineId === routine.id && s.routineDayId);
+  if (!lastInRoutine) return days[0];
+  const idx = days.findIndex((d) => d.id === lastInRoutine.routineDayId);
+  return idx < 0 ? days[0] : days[(idx + 1) % days.length];
+}
+
+/** Día de la rutina que toca: el de la sesión en curso o el que sigue según pickNextRoutineDay. */
 export function pickDayForToday(state: AppState, session: Session | null): RoutineDay | undefined {
   const routine = state.routines.find((r) => r.id === state.activeRoutineId) ?? state.routines[0];
   if (!routine || routine.days.length === 0) return undefined;
@@ -38,13 +73,7 @@ export function pickDayForToday(state: AppState, session: Session | null): Routi
     const d = routine.days.find((x) => x.id === session.routineDayId);
     if (d) return d;
   }
-  const days = [...routine.days].sort((a, b) => a.order - b.order);
-  const last = [...state.sessions]
-    .filter((s) => s.routineId === routine.id && s.routineDayId && s.endTime)
-    .sort((a, b) => b.startTime.localeCompare(a.startTime))[0];
-  if (!last) return days[0];
-  const idx = days.findIndex((d) => d.id === last.routineDayId);
-  return days[(idx + 1) % days.length] ?? days[0];
+  return pickNextRoutineDay(routine, state.sessions);
 }
 
 function activeSession(state: AppState): Session | null {
@@ -52,6 +81,18 @@ function activeSession(state: AppState): Session | null {
   const s = state.sessions.find((x) => x.id === state.activeSessionId);
   return s && !s.endTime ? s : null;
 }
+
+const SPLIT_ES: Record<Session['splitGroup'], string> = {
+  upper: 'tren superior',
+  lower: 'tren inferior',
+  full: 'cuerpo completo',
+};
+const SPLIT_EN: Record<Session['splitGroup'], string> = {
+  upper: 'upper body',
+  lower: 'lower body',
+  full: 'full body',
+};
+const capitalize = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 function daysBetween(fromISO: string, toISO: string): number {
   const a = new Date(`${fromISO}T12:00:00`).getTime();
@@ -230,9 +271,15 @@ export function buildCoachContext(
         ? ` La última vez fue ${relativeDay(lastSameDay.date, today, true)}.`
         : ` Last time was ${relativeDay(lastSameDay.date, today, false)}.`
       : '';
+    // Por qué toca este día: lo último que entrenó (se alterna superior e inferior).
+    const why = lastFinished
+      ? es
+        ? ` ${capitalize(relativeDay(lastFinished.date, today, true))} hiciste ${SPLIT_ES[lastFinished.splitGroup]}, así que`
+        : ` You did ${SPLIT_EN[lastFinished.splitGroup]} ${relativeDay(lastFinished.date, today, false)}, so`
+      : '';
     firstMessage = es
-      ? `Hola ${name}. Hoy te toca ${day.name}.${when} Arrancamos con ${describeStep(step, true, false)}. ¿Dale?`
-      : `Hi ${name}. Today is ${day.name}.${when} Let's start with ${describeStep(step, false, false)}. Ready?`;
+      ? `Hola ${name}.${why} ${why ? 'hoy' : 'Hoy'} te toca ${day.name}.${when} Arrancamos con ${describeStep(step, true, false)}. ¿Dale, o preferís otra cosa?`
+      : `Hi ${name}.${why} ${why ? 'today' : 'Today'} is ${day.name}.${when} Let's start with ${describeStep(step, false, false)}. Ready, or want something else?`;
   } else {
     coachCase = 'no_routine';
     firstMessage = es

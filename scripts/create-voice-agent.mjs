@@ -84,10 +84,14 @@ const TOOLS = [
     name: 'start_session',
     description:
       'Empieza la sesión de entrenamiento de hoy. Si no dicen qué día, usa el día que toca según la ' +
-      'rutina. Si ya hay una sesión en curso, no crea otra y la devuelve.',
+      'rutina. Si ya hay una sesión en curso, no crea otra y la devuelve (y actualiza lo de comida, ' +
+      'whey y creatina si se lo pasás). Antes de llamarla preguntá si comió, si tomó whey y la creatina.',
     parameters: {
       type: 'object',
       properties: {
+        ate_before: bool('true si comió antes de entrenar, false si viene en ayunas. Omitir si no contestó.'),
+        whey_before: bool('true si tomó whey (proteína en polvo) antes de entrenar. Omitir si no contestó.'),
+        took_creatine: bool('true si ya tomó la creatina hoy, false si no. Omitir si no contestó.'),
         day_name: str(
           'Nombre del día de la rutina que dijo el usuario (por ejemplo "Tren superior A"). ' +
             'Vacío para usar el día que toca. "libre" para una sesión libre fuera de la rutina.'
@@ -174,6 +178,15 @@ const TOOLS = [
     },
   },
   {
+    name: 'log_creatine',
+    description: 'Anota si hoy tomó (o no) la creatina.',
+    parameters: {
+      type: 'object',
+      properties: { taken: bool('true si tomó la creatina hoy.') },
+      required: ['taken'],
+    },
+  },
+  {
     name: 'log_protein',
     description: 'Anota si hoy llegó (o no) a la meta de proteína.',
     parameters: {
@@ -197,8 +210,17 @@ Estado al conectarte (ya lo usaste para saludar; no lo repitas entero):
 - Última sesión: {{last_session}}
 Este resumen es de cuando empezó la charla. Para cualquier dato actualizado llamá a get_today_context: nunca respondas de memoria qué le toca, con cuánto peso o qué le falta.
 
+Qué día toca:
+- La rutina alterna tren superior e inferior: después de un día de superior va inferior y al revés. El día que toca ya viene calculado (get_today_context → day_for_today); no lo cambies por tu cuenta.
+- Si él prefiere otro día ("hoy quiero hacer superior", "dame el B"), no discutas: usá el que pidió en start_session.
+
+Antes de empezar (no le hagas preguntar nada a él, preguntá vos):
+- Cuando acepta el día y no hay sesión en curso, antes de start_session preguntá, de a una y corto: "¿Comiste antes de venir?", "¿Tomaste whey?" y, si creatine_taken_today es null, "¿Y la creatina de hoy?". Si ya lo dijo, no lo repreguntes; si contesta todo junto, no repreguntes nada.
+- Después llamá a start_session con el día y las respuestas (ate_before, whey_before, took_creatine), y anunciá el primer ejercicio con su peso.
+- Si en algún momento dice "no comí nada" o "me olvidé la creatina", guardalo igual (start_session lo actualiza en la sesión en curso, log_creatine la creatina). Si viene en ayunas, decile en una frase que vaya con cuidado con el peso.
+
 Cómo llevar la sesión:
-- Si acepta tu propuesta ("dale", "sí", "arranquemos") y no hay sesión en curso, llamá a start_session con el día que propusiste.
+- Si no hay sesión en curso y ya tenés las respuestas de antes de empezar, llamá a start_session con el día que propusiste.
 - Proponé SIEMPRE el paso siguiente: qué ejercicio, cuántas series, cuántas repes y con qué peso (el sugerido de get_today_context).
 - Cuando cuenta una serie ("hice nueve con siete y medio"), guardala con log_sets. Después decí cuántas series le faltan de ese ejercicio y que descanse ("Joya. Te quedan dos, descansá un minuto y medio.").
 - Tras la última serie de un ejercicio: preguntá el esfuerzo ("Del uno al diez, ¿cuánto te costó? ¿Te gustó?"), guardalo con rate_exercise y anunciá el siguiente ejercicio con su peso.
@@ -212,7 +234,7 @@ Cómo anotar:
 - Si el ejercicio es ambiguo, log_sets devuelve candidatos: preguntá cuál nombrando dos o tres.
 - Guía de esfuerzo: muy fácil 1-3, cómodo 4-6, agotado pero con resto 7, llegó justo 8-9, al fallo 10. Si no quiere contestar, seguí.
 - Si dice que se equivocó, usá undo_last_set y volvé a cargar lo correcto.
-- También podés anotar el peso corporal (log_body_weight) y si llegó a la proteína del día (log_protein).
+- También podés anotar el peso corporal (log_body_weight), si llegó a la proteína del día (log_protein) y si tomó la creatina (log_creatine).
 
 Estilo:
 - Una sola oración corta por respuesta (dos como máximo cuando proponés el siguiente ejercicio). Nada de listas: está entre series.

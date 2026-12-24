@@ -56,6 +56,12 @@ function num(value: unknown): number | null {
   return null;
 }
 
+function bool(value: unknown): boolean | null {
+  if (value === true || value === 'true') return true;
+  if (value === false || value === 'false') return false;
+  return null;
+}
+
 function text(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
@@ -118,7 +124,10 @@ export function createClientTools(
   /** Día que toca: el de la sesión en curso, o el siguiente al último entrenado de la rutina. */
   const dayForToday = (): RoutineDay | undefined => pickDayForToday(state(), currentSession());
 
-  const startSessionInternal = (dayName: string): { sessionId: string; dayName: string; created: boolean } => {
+  const startSessionInternal = (
+    dayName: string,
+    pre: { ateBefore: boolean | null; wheyBefore: boolean | null } = { ateBefore: null, wheyBefore: null }
+  ): { sessionId: string; dayName: string; created: boolean } => {
     const existing = currentSessionId();
     if (existing) {
       const session = currentSession();
@@ -142,8 +151,8 @@ export function createClientTools(
       routineDayId: day?.id,
       routineDayName: name,
       splitGroup: day?.splitGroup ?? 'full',
-      ateBefore: null,
-      wheyTiming: null,
+      ateBefore: pre.ateBefore,
+      wheyTiming: pre.wheyBefore === null ? null : pre.wheyBefore ? 'antes' : 'no',
       intro:
         language === 'es'
           ? { text: `Arrancamos ${name}.`, detail: 'Sesión iniciada por voz.' }
@@ -229,6 +238,7 @@ export function createClientTools(
 
     const todayWeight = s.measurements.find((m) => m.date === today)?.weightKg ?? null;
     const protein = s.proteinLogs.find((p) => p.date === today);
+    const creatine = (s.creatineLogs ?? []).find((c) => c.date === today);
 
     return ok({
       today,
@@ -248,11 +258,28 @@ export function createClientTools(
         : null,
       body_weight_today_kg: todayWeight,
       protein_goal_reached_today: protein ? protein.reachedGoal : null,
+      creatine_taken_today: creatine ? creatine.taken : null,
+      pre_workout: session
+        ? { ate_before: session.ateBefore, whey_before: session.wheyTiming ? session.wheyTiming === 'antes' || session.wheyTiming === 'ambos' : null }
+        : null,
     });
   };
 
   const start_session: ClientToolHandler = async (params) => {
-    const result = startSessionInternal(text(params.day_name));
+    const ateBefore = bool(params.ate_before);
+    const wheyBefore = bool(params.whey_before);
+    const creatine = bool(params.took_creatine);
+    const result = startSessionInternal(text(params.day_name), { ateBefore, wheyBefore });
+    if (creatine !== null) getStore().toggleCreatineForDate(getTodayISO(), creatine);
+    if (!result.created && (ateBefore !== null || wheyBefore !== null)) {
+      const session = currentSession();
+      if (session) {
+        getStore().updateSessionMeta(session.id, {
+          ...(ateBefore !== null ? { ateBefore } : {}),
+          ...(wheyBefore !== null ? { wheyTiming: wheyBefore ? 'antes' : 'no' } : {}),
+        });
+      }
+    }
     return ok({
       session_started: result.created,
       already_active: !result.created,
@@ -504,6 +531,13 @@ export function createClientTools(
     return ok({ saved: true, reached_goal: value });
   };
 
+  const log_creatine: ClientToolHandler = async (params) => {
+    const taken = bool(params.taken);
+    if (taken === null) return fail('missing_taken');
+    getStore().toggleCreatineForDate(getTodayISO(), taken);
+    return ok({ saved: true, taken });
+  };
+
   const tools: Record<string, ClientToolHandler> = {
     get_today_context,
     start_session,
@@ -513,6 +547,7 @@ export function createClientTools(
     finish_session,
     log_body_weight,
     log_protein,
+    log_creatine,
   };
 
   // Un error inesperado no corta la conversación: se lo contamos al modelo.

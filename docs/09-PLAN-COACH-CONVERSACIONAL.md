@@ -3,6 +3,13 @@
 Escrito el 14/12/2026 a partir de revisar el código (no se ejecutó la app). Es un plan para
 implementar con Claude Code, en fases. Cada fase se puede pedir por separado.
 
+## 0. Principio de diseño: el usuario no recuerda nada
+
+Pedido del 20/12/2026 y regla que manda sobre todo el resto del plan: **la app lleva la cuenta de
+qué dato falta y lo pregunta ella**. El usuario nunca tiene que acordarse de qué anotar ni cuándo
+medirse. Cada pregunta es corta, pide un solo dato y se guarda sola. El detalle está en la
+sección 13.
+
 ## 1. Diagnóstico
 
 La voz **ya existe**, pero es un anotador pasivo y está escondida. Lo que pediste es un coach que
@@ -221,3 +228,190 @@ Prompts para Claude Code:
 - **iPhone**: probar el micrófono y el audio en Safari; suele pedir un toque del usuario para sonar.
 - **Datos inventados**: el coach solo confirma lo que la herramienta devolvió como guardado, y cada
   tarjeta tiene "Deshacer".
+
+## 12. Chequeo de suplementos al empezar la sesión (pedido el 20/12/2026)
+
+Objetivo: tener un registro de qué días se tomó creatina y whey protein, sin cargarlo a mano.
+Al empezar un entrenamiento, el coach de voz pregunta por hoy y, si quedó sin confirmar, por ayer.
+
+### Comportamiento
+
+1. Al iniciar la sesión (por voz o con el botón "Empezar sesión"), antes del primer ejercicio:
+   "¿Ya tomaste la creatina hoy?". Después: "¿Y la proteína?".
+2. Si el registro de **ayer** no tiene respuesta para creatina o para whey, pregunta también:
+   "Ayer no me confirmaste la creatina, ¿la tomaste?". Solo por lo que falte, no por todo.
+3. Solo se mira un día hacia atrás. Los días anteriores sin dato quedan como "sin confirmar";
+   se pueden completar en la pantalla Cuerpo.
+4. Respuestas válidas: sí, no, "todavía no" (queda pendiente y se vuelve a preguntar al cerrar la
+   sesión: "¿Tomaste la creatina al final?"), y "no sé" (queda sin confirmar).
+5. No se pregunta dos veces lo ya respondido ese día. Si el usuario lo dice solo ("ya tomé la
+   proteína"), se guarda y no se pregunta.
+6. Con los botones (sin voz) aparece la misma consulta como dos interruptores en el arranque de
+   la sesión, con "Omitir".
+
+### Datos
+
+Tipo nuevo en `src/types/gym.ts` y campo `supplementLogs` en `AppState` (default `[]` en
+`normalizeState`):
+
+```ts
+type SupplementAnswer = 'yes' | 'no';          // sin valor = sin confirmar
+interface DailySupplementLog {
+  date: string;                                  // YYYY-MM-DD, hora local
+  creatine?: SupplementAnswer;
+  whey?: SupplementAnswer;
+  wheyScoops?: number;                           // opcional: medidas
+  confirmedAt?: string;                          // cuándo se respondió
+  source: 'voice' | 'buttons' | 'manual';
+}
+```
+
+- Un registro por fecha. Responder de nuevo pisa el valor de ese suplemento, no el del otro.
+- El `wheyTiming` de la sesión (antes, después, ambos, no) se mantiene; al guardarlo se actualiza
+  también `whey` del día.
+- El whey que se usa trae creatina: en Perfil, un ajuste "mi proteína incluye creatina". Con eso
+  activado, responder "sí" al whey marca también la creatina, y el coach pregunta una sola cosa.
+
+### Archivos a tocar
+
+| Archivo | Cambio |
+| --- | --- |
+| `src/types/gym.ts` | Tipos de arriba; `profile.wheyIncludesCreatine?: boolean` |
+| `src/store/useGymStore.ts` | `logSupplement(date, patch, source)`; `supplementLogs` en `normalizeState` y en la sincronización |
+| `src/voice/coachContext.ts` | Variables `supplements_today` y `supplements_yesterday_missing` para el saludo |
+| `src/voice/clientTools.ts` | Herramienta `log_supplement` (`day`: `today` o `yesterday`; `creatine`, `whey`: `yes`/`no`); `get_today_context` devuelve qué falta confirmar |
+| `scripts/create-voice-agent.mjs` | Declarar `log_supplement`; regla en el prompt: preguntar al empezar, y por ayer solo si falta. Volver a correr `npm run voice:agent` |
+| `src/screens/HoyScreen.tsx` | Los dos interruptores al empezar sin voz; recordatorio al cerrar si quedó "todavía no" |
+| `src/screens/CuerpoScreen.tsx` | Calendario de las últimas 4 semanas: tomado, no tomado, sin confirmar; racha actual |
+| `scripts/push-sessions.mjs` | Sumar `supplementLogs` por fecha |
+
+### Listo cuando
+
+- Al empezar una sesión con el registro de ayer vacío, el coach hace hasta cuatro preguntas cortas
+  (creatina y whey de hoy, creatina y whey de ayer) y no repite ninguna.
+- Al empezar otra sesión el mismo día, no pregunta nada.
+- La pantalla Cuerpo muestra los días tomados, no tomados y sin confirmar.
+
+Prompt para Claude Code: "Implementá la sección 12 de docs/09-PLAN-COACH-CONVERSACIONAL.md y
+corré `npm run voice:agent` al terminar".
+
+## 13. Agenda de preguntas y mediciones (el coach pregunta, el usuario no recuerda)
+
+Desarrolla el principio de la sección 0. La app mantiene una lista de datos "vencidos" y el coach
+los va pidiendo en el momento que corresponde, de a uno.
+
+### Reglas de las preguntas
+
+- **Una pregunta, un dato.** "¿Con cuánto peso?" y no "contame cómo fue la serie".
+- **Con respuesta cerrada siempre que se pueda:** sí o no, un número, una de tres opciones. En
+  pantalla aparecen como botones; por voz se contestan con una palabra.
+- **Ofrecer el valor probable:** "¿Con 30 como la última vez?" se contesta con "sí".
+- **Nunca preguntar lo que ya se sabe** ni lo que el usuario acaba de decir.
+- **Máximo tres preguntas seguidas** fuera de la carga de series; el resto espera al próximo
+  momento libre (un descanso o el cierre).
+- **Se puede decir "después" o "no sé":** el dato queda pendiente o sin confirmar y no se insiste
+  más de una vez por sesión.
+- **Confirmar en una frase** lo que se guardó, con el número.
+
+### Qué pregunta y cuándo
+
+| Momento | Pregunta | Dato que guarda | Frecuencia |
+| --- | --- | --- | --- |
+| Al empezar la sesión | ¿Tomaste la creatina? ¿Y la proteína? | Suplementos de hoy | Cada sesión |
+| Al empezar la sesión | Ayer no me confirmaste la creatina, ¿la tomaste? | Suplementos de ayer | Solo si falta |
+| Al empezar la sesión | ¿Comiste algo antes de venir? | `ateBefore` | Cada sesión |
+| Al empezar la sesión | ¿Cómo dormiste, del uno al diez? | `sleepQuality` | Cada sesión |
+| Después de cada serie | ¿Cuántas hiciste? ¿Con cuánto? | Repeticiones y peso | Solo lo que no dijo |
+| Después de cada serie | ¿Te quedaba alguna más? | `rir` y `fatigue` | Solo si no lo dijo |
+| Al terminar cada ejercicio | Del uno al diez, ¿cuánto te costó? | `effort` | Cada ejercicio |
+| Al cerrar la sesión | ¿Cómo quedaste, del uno al diez? | `exhaustion` | Cada sesión |
+| Al cerrar la sesión | ¿Llegaste a la proteína hoy? | Registro de proteína | Cada día de entrenamiento |
+| Al abrir la app un día sin sesión | ¿Tomaste la creatina hoy? | Suplementos | Días de descanso |
+
+### Agenda de mediciones (la app avisa cuándo toca)
+
+La app calcula qué medición está vencida y el coach lo dice al empezar o al cerrar la sesión:
+"Hace quince días que no te medís la cintura. ¿La medís mañana a la mañana?".
+
+| Medición | Cada cuánto | Cómo | Aviso |
+| --- | --- | --- | --- |
+| Peso corporal | 3 mañanas por semana | En ayunas, después del baño; se usa el promedio semanal | "Esta semana tenés un solo pesaje" |
+| Cintura y brazo (relajado y en tensión) | Cada 2 semanas | A la mañana, lado derecho | "Toca cinta: cintura y brazo" |
+| Todos los perímetros | Cada 4 semanas | Los siete del protocolo, a la mañana | "Toca la medición completa del mes" |
+| Fotos (frente, perfil, espalda) | Cada 4 semanas | Misma luz y lugar | Junto con la medición completa |
+| Talla | Una vez | Descalzo, contra la pared | No se repite |
+| Antropometría con profesional | Cada 3 a 6 meses | Pliegues y diámetros | "Ya pasaron tres meses de la última" |
+| Dominadas (máximo de repeticiones) | Cada 2 semanas | Un intento, descansado | Al empezar un día de tren superior |
+
+- Las frecuencias son valores por defecto, editables en Perfil.
+- Una medición tomada fuera de protocolo (de noche, sin ayuno) se guarda igual, marcada, y no
+  reinicia el aviso.
+- El coach explica el porqué en una frase cuando avisa: la cintura dice si lo que subió es grasa;
+  el brazo, si es músculo.
+- Avisos fuera de la app (notificación en el celular a la mañana del día que toca): etapa
+  posterior; necesita permiso de notificaciones.
+
+### Cómo se ve al entrar: pantalla Hoy (pedido el 20/12/2026)
+
+Al abrir la app, la primera pestaña muestra dos bloques, en este orden, antes que cualquier otra
+cosa:
+
+1. **Recordatorios** (solo si hay algo vencido). Una tarjeta por dato, como mucho dos a la vez;
+   si hay más, "y 2 más". Cada tarjeta dice qué falta y desde cuándo, y se resuelve ahí mismo:
+   - "Hace 3 días que no te pesás" → campo de peso con más y menos, y botón Guardar.
+   - "Ayer no confirmaste la creatina" → botones Sí y No.
+   - "Toca cinta: cintura y brazo" → botón "Medir ahora" que abre la carga de Cuerpo.
+   - Botón "Después" en todas: la esconde hasta el día siguiente.
+2. **Hoy toca**. Una tarjeta con el día que corresponde ("Hoy toca piernas · Inferior B"), los
+   primeros tres ejercicios con su peso, cuántos días pasaron desde la última sesión de ese grupo
+   y el botón principal para empezar (con voz o con botones). Si hoy conviene descansar, lo dice:
+   "Hoy toca descanso: entrenaste 3 días seguidos".
+
+La tarjeta "Hoy toca" se despliega al tocarla (pedido el 20/12/2026): cerrada muestra los tres
+primeros ejercicios y "+ 4 más"; abierta muestra la **lista completa**, en el orden en que se van
+a hacer, con una fila por ejercicio:
+
+- nombre y músculo;
+- series × repeticiones objetivo y peso sugerido para hoy;
+- lo que se hizo la última vez ("la vez pasada: 3 × 12 con 35 kg, esfuerzo 5");
+- marca de hecho, en curso o pendiente si la sesión ya empezó.
+
+Tocar una fila abre el detalle del ejercicio (técnica, historial y reemplazos). Desde la lista se
+puede cambiar el orden arrastrando y saltear uno. El estado abierto o cerrado se recuerda.
+Con otro día elegido en Rutina, la misma tarjeta muestra la lista de ese día.
+
+Umbrales por defecto para que aparezca un recordatorio:
+
+| Dato | Aparece cuando |
+| --- | --- |
+| Peso | Pasaron 3 días sin un pesaje |
+| Creatina o whey de ayer | Ayer quedó sin confirmar |
+| Cintura y brazo | Pasaron 14 días |
+| Medición completa y fotos | Pasaron 28 días |
+| Sueño de anoche | Hay sesión hoy y no se cargó |
+| Datos "a confirmar" de una sesión | Quedaron series sin confirmar en la última sesión |
+
+El coach de voz usa la misma lista: lo que se ve en las tarjetas es lo que pregunta al empezar.
+
+### Datos y archivos
+
+| Archivo | Cambio |
+| --- | --- |
+| `src/utils/agenda.ts` (nuevo) | `getDueItems(state, hoy)`: devuelve la lista de preguntas y mediciones vencidas, con prioridad. Función pura, con tests |
+| `src/types/gym.ts` | `profile.measurementSchedule` con las frecuencias; `pendingAnswers` para lo contestado con "después" |
+| `src/voice/coachContext.ts` | Pasa al agente los tres primeros ítems vencidos |
+| `src/voice/clientTools.ts` | `get_due_items`, `snooze_item`; las herramientas de carga marcan el ítem como resuelto |
+| `scripts/create-voice-agent.mjs` | Reglas de las preguntas en el prompt |
+| `src/screens/HoyScreen.tsx` | Tarjeta "Te falta" con los mismos ítems, para usar sin voz |
+| `src/screens/CuerpoScreen.tsx` | Próxima fecha de cada medición |
+
+### Listo cuando
+
+- Durante una sesión completa el usuario no inicia ningún dato por su cuenta y al cerrar quedan
+  guardados: suplementos, comida previa, sueño, cada serie con su reserva, esfuerzo por ejercicio
+  y agotamiento.
+- Con la última medición de cintura de hace más de 14 días, el coach lo avisa sin que se lo pidan.
+- Ninguna pregunta se repite dentro de la misma sesión.
+
+Prompt para Claude Code: "Implementá las secciones 12 y 13 de
+docs/09-PLAN-COACH-CONVERSACIONAL.md, empezando por `src/utils/agenda.ts` con sus tests".

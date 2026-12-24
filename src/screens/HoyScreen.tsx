@@ -31,6 +31,7 @@ import { APP_COPY, detectLanguage } from '../i18n/appCopy';
 import type { GymStore } from '../store/useGymStore';
 import { pickNextTip, tipText, type Tip } from '../data/tips';
 import { firstPendingStep, isProfileIncomplete, pendingSteps } from '../onboarding/plan';
+import { pickNextRoutineDay } from '../voice/coachContext';
 import type {
   AppLanguage,
   OnboardingStepId,
@@ -156,13 +157,7 @@ export function HoyScreen({
       const found = activeRoutine.days.find((d) => d.id === preselectedDayId);
       if (found) return found;
     }
-    const lastRoutineSession = state.sessions.find(
-      (s) => s.routineId === activeRoutine.id && s.routineDayId
-    );
-    if (!lastRoutineSession) return activeRoutine.days[0];
-    const lastIdx = activeRoutine.days.findIndex((d) => d.id === lastRoutineSession.routineDayId);
-    if (lastIdx < 0) return activeRoutine.days[0];
-    return activeRoutine.days[(lastIdx + 1) % activeRoutine.days.length];
+    return pickNextRoutineDay(activeRoutine, state.sessions) ?? null;
   }, [activeRoutine, state.sessions, preselectedDayId]);
 
   const [selectedDayId, setSelectedDayId] = useState<string>(recommendedDay?.id ?? 'libre');
@@ -923,6 +918,44 @@ export function HoyScreen({
   // ==============================================================
   // RENDER: NO ACTIVE SESSION (START SCREEN)
   // ==============================================================
+  /** Rutina completa de un día: cada ejercicio con series, repeticiones, peso sugerido y descanso. */
+  const renderDayDetail = (day: RoutineDay) => (
+    <ol className="stack-xs" style={{ listStyle: 'none', padding: 0, margin: '10px 0 0' }}>
+      {day.exercises.map((p, i) => {
+        const ex = exMap.get(p.exerciseId);
+        if (!ex) return null;
+        const sug = computeExerciseSuggestion(ex, state.sessions, undefined, lang);
+        const reps =
+          ex.measureType === 'time'
+            ? `${p.targetTimeSec ?? ex.defaultTimeSec ?? 30} s`
+            : p.repMin && p.repMax && p.repMin !== p.repMax
+              ? `${p.repMin}–${p.repMax}`
+              : String(p.repMax ?? p.repMin ?? ex.defaultRepMax ?? 10);
+        const rest = p.restSec >= 60 ? `${Math.round((p.restSec / 60) * 10) / 10} min` : `${p.restSec} s`;
+        return (
+          <li
+            key={p.id}
+            style={{ borderTop: i === 0 ? 'none' : '1px solid rgb(var(--ink) / 0.08)', paddingTop: i === 0 ? 0 : 8 }}
+          >
+            <div className="row-between" style={{ alignItems: 'flex-start', gap: 8 }}>
+              <span className="font-bold text-sm">
+                {i + 1}. {ex.name}
+              </span>
+              <span className="solid-metric-pill" style={{ flexShrink: 0 }}>
+                {p.sets} × {reps}
+                {sug.recommendedWeightKg ? ` · ${String(sug.recommendedWeightKg).replace('.', lang === 'es' ? ',' : '.')} kg` : ''}
+              </span>
+            </div>
+            <div className="text-xs text-muted" style={{ marginTop: 2 }}>
+              {lang === 'es' ? `Descanso ${rest}` : `Rest ${rest}`}
+              {p.notes ? ` · ${p.notes}` : ''}
+            </div>
+          </li>
+        );
+      })}
+    </ol>
+  );
+
   if (!activeSession) {
     const lastSession = state.sessions[0];
     const lastSessionEffort = lastSession ? getSessionAverageEffort(lastSession) : null;
@@ -1082,14 +1115,20 @@ export function HoyScreen({
                       </span>
                     </div>
                   </div>
-                  <div className="text-xs text-muted" style={{ marginTop: 4 }}>
-                    {day.exercises
-                      .slice(0, 4)
-                      .map((p) => exMap.get(p.exerciseId)?.name)
-                      .filter(Boolean)
-                      .join(' · ')}
-                    {day.exercises.length > 4 ? ` +${day.exercises.length - 4}` : ''}
-                  </div>
+                  {!isSelected && (
+                    <div className="text-xs text-muted" style={{ marginTop: 4 }}>
+                      {day.exercises
+                        .slice(0, 4)
+                        .map((p) => exMap.get(p.exerciseId)?.name)
+                        .filter(Boolean)
+                        .join(' · ')}
+                      {day.exercises.length > 4 ? ` +${day.exercises.length - 4}` : ''}
+                      <div style={{ marginTop: 4, color: 'var(--accent-primary)', fontWeight: 600 }}>
+                        {lang === 'es' ? 'Tocá para ver la rutina completa' : 'Tap to see the full workout'}
+                      </div>
+                    </div>
+                  )}
+                  {isSelected && renderDayDetail(day)}
                 </button>
               );
             })}

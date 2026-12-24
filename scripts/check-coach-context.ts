@@ -39,7 +39,7 @@ const routine = base.routines.find((r) => r.id === base.activeRoutineId)!;
 const noToday = { ...base, sessions: base.sessions.filter((s) => s.date !== today) };
 const ctx1 = buildCoachContext(noToday, 'es');
 const firstEx = base.exercises.find((e) => ctx1.firstMessage.includes(e.name));
-check('propone el día', noToday, 'propose_day', ['Hoy te toca', firstEx?.name ?? '???']);
+check('propone el día', noToday, 'propose_day', ['te toca', firstEx?.name ?? '???']);
 // Con historial de ese día, el saludo dice cuándo fue la última vez.
 const hasSameDay = noToday.sessions.some((s) => s.endTime && s.routineDayName.startsWith(ctx1.firstMessage.match(/te toca ([^.]+)\./)?.[1] ?? '@@'));
 if (hasSameDay && !ctx1.firstMessage.includes('La última vez fue')) { failures++; console.log('FAIL falta "La última vez fue"'); }

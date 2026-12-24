@@ -367,6 +367,17 @@ export function useGymStore() {
     setState((prev) => ({ ...prev, profile: { ...prev.profile, ...patch } }));
   }, []);
 
+  /** Corrige datos previos de una sesión (si comió antes, whey) sin cerrarla. */
+  const updateSessionMeta = useCallback(
+    (sessionId: string, patch: { ateBefore?: boolean | null; wheyTiming?: WheyTiming | null }) => {
+      setState((prev) => ({
+        ...prev,
+        sessions: prev.sessions.map((s) => (s.id === sessionId ? { ...s, ...patch } : s)),
+      }));
+    },
+    []
+  );
+
   const finishSession = useCallback(
     (
       sessionId: string,
@@ -712,6 +723,7 @@ export function useGymStore() {
     deleteMeasurement,
     toggleProteinForDate,
     toggleCreatineForDate,
+    updateSessionMeta,
     logBodyWeight,
     markTipShown,
     exportBackupJson,

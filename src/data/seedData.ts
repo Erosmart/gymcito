@@ -45,7 +45,7 @@ const proteinLogsJson = privateOr<unknown>('proteinLogs', demoProteinLogsJson);
 
 /** Subir este número cada vez que se agregan sesiones o ejercicios a los JSON:
  *  el store fusiona lo nuevo con lo que el usuario ya tiene guardado en su navegador. */
-export const SEED_VERSION = 2;
+export const SEED_VERSION = 3;
 
 export const MEASUREMENT_PROTOCOL = demoReferenceJson.measurementProtocol;
 export const DEMO_REFERENCE: ReferenceData = { ...(demoReferenceJson as unknown as ReferenceData), isDemo: true };

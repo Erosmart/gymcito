@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AppState } from '../types/gym';
 import { backend } from './backend';
+import { mergeStates } from './mergeState';
 
 /**
  * Sincronización con la tabla `user_state` (un documento jsonb por usuario, con seguridad
@@ -8,6 +9,8 @@ import { backend } from './backend';
  *
  * - Al iniciar sesión: si la nube tiene datos, reemplazan a los del navegador. Si la cuenta es
  *   nueva, se sube lo que haya en este dispositivo (así no se pierde lo cargado sin cuenta).
+ *   Si el dispositivo tenía cambios sin subir, se combinan con la nube (mergeState.ts) en vez
+ *   de pisarla.
  * - Después, cada cambio se guarda en la nube un momento más tarde (debounce).
  * - Sin conexión (el gimnasio suele no tener señal) el cambio queda marcado como pendiente en
  *   localStorage y se sube cuando vuelve la red o al abrir la app.
@@ -97,19 +100,32 @@ export function useCloudSync(options: {
   const stateRef = useRef(state);
   stateRef.current = state;
 
-  /** Sube el estado actual; ante un conflicto adopta el de la nube (gana el último guardado allá). */
+  /** Sube el estado actual; ante un conflicto lo combina con el de la nube y reintenta. */
   const saveRef = useRef<() => Promise<void>>(async () => undefined);
   saveRef.current = async () => {
     if (!userId) return;
     setStatus('saving');
-    const result = await pushCloudState(userId, stateRef.current, revisionRef.current);
-    markPending(null);
-    if (result.ok) {
-      revisionRef.current = result.revision;
-    } else {
+    const start = stateRef.current;
+    let toSave = start;
+    let merged = false;
+    let result = await pushCloudState(userId, toSave, revisionRef.current);
+    // Conflicto: la nube cambió desde otro lado. Se combinan los dos estados y se reintenta,
+    // así no se pierden ni las series de este dispositivo ni lo que se cargó en otro.
+    for (let attempt = 0; !result.ok && attempt < 3; attempt++) {
+      toSave = mergeStates(toSave, result.remote.state);
+      merged = true;
       revisionRef.current = result.remote.revision;
-      skipNextSave.current = true;
-      replaceState(result.remote.state);
+      result = await pushCloudState(userId, toSave, revisionRef.current);
+    }
+    if (!result.ok) throw new Error('user_state cambió varias veces seguidas; se reintenta después');
+    markPending(null);
+    revisionRef.current = result.revision;
+    if (merged) {
+      // Lo que llegó de la nube se suma a la pantalla, sin perder lo que se cargó mientras tanto.
+      const latest = stateRef.current;
+      const next = latest === start ? toSave : mergeStates(latest, toSave);
+      skipNextSave.current = next === toSave;
+      replaceState(next);
     }
     setStatus('saved');
   };
@@ -132,9 +148,17 @@ export function useCloudSync(options: {
           revisionRef.current = row.revision;
           skipNextSave.current = true;
           replaceState(row.state);
+        } else if (row) {
+          // Cambios hechos sin conexión que todavía no subieron: se combinan con la nube.
+          const merged = mergeStates(stateRef.current, row.state);
+          revisionRef.current = row.revision;
+          stateRef.current = merged;
+          skipNextSave.current = true;
+          replaceState(merged);
+          await save();
         } else {
-          // Cuenta nueva, o cambios hechos sin conexión que todavía no subieron.
-          revisionRef.current = row?.revision ?? 0;
+          // Cuenta nueva: se sube lo que haya en este dispositivo.
+          revisionRef.current = 0;
           await save();
         }
         setStatus('saved');
