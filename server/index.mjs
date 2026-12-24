@@ -2,11 +2,12 @@
  * Servidor mínimo de Gymcito para /api (Amplify lo corre con @aws-amplifygen3/adapter-nodejs;
  * el resto de las rutas las sirve Amplify desde dist/).
  *
- *   GET /api/voice/token  → { token, expiresInSec }
+ *   GET /api/voice/token  → { token, expiresInSec }   (?mode=text → { signedUrl, expiresInSec })
  *     Requiere `Authorization: Bearer <JWT del backend de Amplify>` (el access_token de
  *     backend().auth.getSession()). El JWT se verifica haciendo una consulta al backend COMO ese
  *     usuario: si el backend lo rechaza, respondemos 401. Después le pedimos a ElevenLabs un token
- *     de conversación (WebRTC) para el agente privado. La clave de ElevenLabs nunca sale de acá.
+ *     de conversación (WebRTC) para el agente privado, o una URL firmada (WebSocket) para la charla solo
+ *     texto. Los JWT verificados se recuerdan 3 minutos (por hash). La clave nunca sale de acá.
  *   GET  /api/studies/status → { available }  true solo si hay ANTHROPIC_API_KEY (y backend).
  *   POST /api/studies/parse  → { result }  Lee un estudio antropométrico o médico (PDF o foto) con
  *     Claude y devuelve los valores en JSON. Requiere el mismo JWT que /api/voice/token. Cuerpo:
@@ -22,6 +23,7 @@
  *
  * En local: `npm run dev:api` (lee .env.local; ver README, sección "Coach de voz").
  */
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { VOICE_AGENT_ID } from './voice-agent.mjs';
 import { parseStudy, STUDY_MEDIA_TYPES, STUDY_MAX_BYTES } from './studies.mjs';
@@ -36,9 +38,40 @@ const BACKEND_URL = (process.env.AMPLIFY_BACKEND_URL ?? '').replace(/\/+$/, '');
 const PUBLISHABLE_KEY = process.env.AMPLIFY_BACKEND_PUBLISHABLE_KEY ?? '';
 const ANTHROPIC_API_KEY = (process.env.ANTHROPIC_API_KEY ?? '').trim();
 
-// Límite simple por usuario para no gastar créditos de ElevenLabs: 20 tokens cada 10 minutos.
+// Límite simple por usuario para no gastar créditos de ElevenLabs: 30 tokens cada 10 minutos
+// (la app pide uno por adelantado al mostrar el botón, así que cada charla puede gastar dos).
 const RATE_WINDOW_MS = 10 * 60 * 1000;
-const RATE_MAX = 20;
+const RATE_MAX = 30;
+
+// JWT ya verificados contra el backend (clave: sha256 del token, nunca el token). Evita repetir la
+// consulta al backend en cada pedido del mismo usuario. Vence a los 3 minutos o cuando vence el JWT,
+// lo que pase primero; un JWT nuevo (otra sesión, token renovado) se verifica de cero.
+const VERIFIED_TTL_MS = 3 * 60 * 1000;
+const VERIFIED_MAX = 2000;
+const verified = new Map();
+
+const jwtKey = (jwt) => createHash('sha256').update(jwt).digest('base64url');
+
+function cachedUser(jwt) {
+  const key = jwtKey(jwt);
+  const hit = verified.get(key);
+  if (!hit) return null;
+  if (hit.until <= Date.now()) {
+    verified.delete(key);
+    return null;
+  }
+  return hit.user;
+}
+
+function rememberUser(jwt, user, expSec) {
+  if (verified.size >= VERIFIED_MAX) {
+    const now = Date.now();
+    for (const [k, v] of verified) if (v.until <= now) verified.delete(k);
+    if (verified.size >= VERIFIED_MAX) verified.clear();
+  }
+  const byExp = typeof expSec === 'number' ? expSec * 1000 : Infinity;
+  verified.set(jwtKey(jwt), { user, until: Math.min(Date.now() + VERIFIED_TTL_MS, byExp) });
+}
 const rate = new Map();
 
 function json(res, status, body, extraHeaders = {}) {
@@ -71,6 +104,9 @@ async function verifyUser(jwt) {
   if (!claims || typeof claims.sub !== 'string' || !claims.sub) return null;
   if (typeof claims.exp === 'number' && claims.exp * 1000 < Date.now()) return null;
 
+  const cached = cachedUser(jwt);
+  if (cached) return cached;
+
   const res = await fetch(`${BACKEND_URL}/rest/user_state?select=owner_id&limit=1`, {
     headers: { apikey: PUBLISHABLE_KEY, authorization: `Bearer ${jwt}` },
     signal: AbortSignal.timeout(8000),
@@ -79,7 +115,9 @@ async function verifyUser(jwt) {
   const rows = await res.json().catch(() => null);
   if (!Array.isArray(rows)) return null;
   if (rows.length > 0 && rows[0].owner_id !== claims.sub) return null;
-  return { id: claims.sub };
+  const user = { id: claims.sub };
+  rememberUser(jwt, user, claims.exp);
+  return user;
 }
 
 function allow(userId, bucket = 'voice', max = RATE_MAX, windowMs = RATE_WINDOW_MS) {
@@ -160,25 +198,44 @@ async function handleVoiceToken(req, res) {
     return json(res, 503, { error: 'voice_not_configured' });
   }
 
+  const t0 = performance.now();
   const user = await requireUser(req, res);
   if (!user) return;
   if (!allow(user.id)) {
     return json(res, 429, { error: 'too_many_requests' }, { 'retry-after': '120' });
   }
+  const tAuth = performance.now();
+
+  // ?mode=text → URL firmada (WebSocket) para la charla solo texto; si no, token WebRTC para voz.
+  const textMode = new URL(req.url ?? '/', 'http://localhost').searchParams.get('mode') === 'text';
 
   try {
-    const url = `https://api.elevenlabs.io/v1/convai/conversation/token?agent_id=${encodeURIComponent(AGENT_ID)}`;
+    const url = textMode
+      ? `https://api.elevenlabs.io/v1/convai/conversation/get-signed-url?agent_id=${encodeURIComponent(AGENT_ID)}`
+      : `https://api.elevenlabs.io/v1/convai/conversation/token?agent_id=${encodeURIComponent(AGENT_ID)}`;
     const el = await fetch(url, {
       headers: { 'xi-api-key': ELEVENLABS_API_KEY },
       signal: AbortSignal.timeout(10000),
     });
+    // Tiempos visibles en DevTools (pestaña Network → Timing) para medir en producción.
+    res.setHeader(
+      'server-timing',
+      `auth;dur=${Math.round(tAuth - t0)}, elevenlabs;dur=${Math.round(performance.now() - tAuth)}`
+    );
     if (!el.ok) {
       console.error(`elevenlabs token error: ${el.status}`);
       return json(res, 502, { error: 'voice_provider_error' });
     }
     const body = await el.json();
+    if (textMode) {
+      if (typeof body.signed_url !== 'string') return json(res, 502, { error: 'voice_provider_error' });
+      // ElevenLabs da la URL firmada por 15 minutos; la app la usa una sola vez.
+      return json(res, 200, { signedUrl: body.signed_url, expiresInSec: 900 });
+    }
     if (typeof body.token !== 'string') return json(res, 502, { error: 'voice_provider_error' });
-    return json(res, 200, { token: body.token, expiresInSec: 600 });
+    // ElevenLabs da el token por 15 minutos (exp del JWT); la app lo usa una sola vez y lo
+    // descarta antes (tope de 5 minutos en memoria).
+    return json(res, 200, { token: body.token, expiresInSec: 900 });
   } catch {
     return json(res, 502, { error: 'voice_provider_unreachable' });
   }

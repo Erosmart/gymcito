@@ -26,8 +26,40 @@
   align-items: stretch;
 }
 
-.voice-coach--inline .voice-coach__mic {
+.voice-coach--inline .voice-coach__controls {
   align-self: center;
+}
+
+/* ---- Controles: "Escribir" (secundario) + micrófono ---- */
+.voice-coach__controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.voice-coach__write {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 0 18px 0 16px;
+  border-radius: var(--radius-pill);
+  background: rgb(var(--surface));
+  border: 1px solid rgb(var(--line-strong));
+  color: rgb(var(--ink));
+  font-size: 15px;
+  font-weight: 500;
+  box-shadow: var(--shadow-card);
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.1s ease, border-color 0.15s ease;
+}
+
+.voice-coach__write:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.voice-coach__write:hover:not(:disabled) {
+  border-color: rgb(var(--ink-2));
 }
 
 /* ---- Botón ---- */
@@ -160,9 +192,10 @@
   font-size: 0.95rem;
 }
 
-.voice-coach__close {
-  width: 36px;
-  height: 36px;
+.voice-coach__iconbtn {
+  width: 44px;
+  height: 44px;
+  flex: none;
   border-radius: var(--radius-pill);
   border: 1px solid var(--glass-border);
   background: var(--glass-bg-soft);
@@ -170,6 +203,60 @@
   display: grid;
   place-items: center;
   cursor: pointer;
+}
+
+/* Micrófono silenciado: se tiene que notar. */
+.voice-coach__iconbtn.is-on {
+  background: rgb(var(--navy));
+  border-color: rgb(var(--navy));
+  color: rgb(var(--navy-ink));
+}
+
+.voice-coach__badge {
+  flex: none;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  background: rgb(var(--sky-strong) / 0.12);
+  color: rgb(var(--sky-strong));
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* En modo texto no hay "escuchando": el punto queda en el color del acento. */
+.voice-coach.is-text .voice-coach__dot.is-listening {
+  background: rgb(var(--sky-strong));
+}
+
+/* ---- Campo para escribir (texto o en plena charla de voz) ---- */
+.voice-coach__composer {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.voice-coach__input {
+  flex: 1;
+  min-width: 0;
+  min-height: 52px;
+  padding: 0 16px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--solid-border);
+  background: var(--solid-surface);
+  color: var(--solid-text);
+  /* 16 px o más: así iOS no hace zoom al enfocar. */
+  font-size: 17px;
+  font-family: inherit;
+}
+
+.voice-coach__input::placeholder {
+  color: var(--text-muted);
+}
+
+.voice-coach__send {
+  flex: none;
+  width: 52px;
+  min-height: 52px;
+  padding: 0;
 }
 
 .voice-coach__hint {
@@ -222,6 +309,10 @@
 
 .voice-coach__line.is-user .voice-coach__who {
   color: var(--solid-text-muted);
+}
+
+.voice-coach__typed {
+  font-weight: 400;
 }
 
 /* ---- Sin sesión / no disponible ---- */

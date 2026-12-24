@@ -17,11 +17,13 @@ import type {
 } from '../types/gym';
 import {
   computeExerciseSuggestion,
+  getExerciseRatingInSession,
   getLastExercisePerformance,
   getTodayISO,
   uid,
 } from '../utils/calculations';
-import { pickDayForToday } from './coachContext';
+import { nextStep, pickDayForToday } from './coachContext';
+import { compactSets, exerciseHistory, progressSummary, recentSessions, when } from './historyTools';
 import { matchExercise } from './matchExercise';
 
 /**
@@ -215,16 +217,41 @@ export function createClientTools(
         sets: p.sets,
         target: repTarget(day, ex),
         measure: ex.measureType,
-        last_time: last ? { date: last.session.date, sets: formatSets(last.sets, ex) } : null,
+        last_time: last ? { date: last.session.date, sets: compactSets(last.sets, ex) } : null,
         suggested_weight_kg: suggestion.recommendedWeightKg,
       };
     });
+
+    // Próximo ejercicio (o el que está a medias) con lo que hizo la vez pasada, para poder decir
+    // "la vez pasada hiciste 3x10 con 40".
+    const step = nextStep(s, day, session, language);
+    let next_exercise: Record<string, unknown> | null = null;
+    if (step) {
+      const ex = step.exercise;
+      const last = getLastExercisePerformance(ex.id, s.sessions, session?.id);
+      const rating = last ? getExerciseRatingInSession(last.session, ex.id) : null;
+      next_exercise = {
+        name: ex.name,
+        sets_left: step.setsLeft,
+        sets_planned: step.setsPlanned,
+        target: repTarget(day, ex),
+        suggested_weight_kg: step.weightKg,
+        last_time: last
+          ? {
+              ...when(last.session.date, language, today),
+              day: last.session.routineDayName,
+              sets: compactSets(last.sets, ex),
+              effort: rating?.effort ?? null,
+            }
+          : null,
+      };
+    }
 
     const logged = (session?.blocks ?? [])
       .filter((b) => b.sets.length > 0)
       .map((b) => ({
         exercises: b.exerciseIds.map((id) => exerciseById(id)?.name ?? id).join(' + '),
-        sets: formatSets(b.sets, exerciseById(b.exerciseIds[0])),
+        sets: compactSets(b.sets, exerciseById(b.exerciseIds[0])),
         effort: b.effort ?? null,
         enjoyment: b.enjoyment ?? null,
         rated: b.effort != null || Boolean(b.enjoyment),
@@ -246,6 +273,8 @@ export function createClientTools(
       routine: routine?.name ?? null,
       routine_days: routine?.days.map((d) => d.name) ?? [],
       day_for_today: day?.name ?? null,
+      sets_format: '3x10@40kg = 3 series de 10 reps con 40 kg',
+      next_exercise,
       planned_exercises: planned.filter(Boolean),
       active_session: session
         ? {
@@ -538,8 +567,36 @@ export function createClientTools(
     return ok({ saved: true, taken });
   };
 
+  // ---- Historial (solo lectura) ------------------------------------------------------------
+  const get_exercise_history: ClientToolHandler = async (params) => {
+    const query = text(params.exercise) || text(params.exercise_name);
+    return JSON.stringify(
+      exerciseHistory(state(), query, {
+        limit: params.limit,
+        excludeSessionId: currentSessionId(),
+        preferredIds: preferredIds(),
+        language,
+      })
+    );
+  };
+
+  const get_recent_sessions: ClientToolHandler = async (params) =>
+    JSON.stringify(
+      recentSessions(state(), {
+        limit: params.limit,
+        routineDay: text(params.routine_day),
+        excludeSessionId: currentSessionId(),
+        language,
+      })
+    );
+
+  const get_progress_summary: ClientToolHandler = async () => JSON.stringify(progressSummary(state(), language));
+
   const tools: Record<string, ClientToolHandler> = {
     get_today_context,
+    get_exercise_history,
+    get_recent_sessions,
+    get_progress_summary,
     start_session,
     log_sets,
     rate_exercise,

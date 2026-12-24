@@ -6,7 +6,8 @@
  * sola (scripts/check-coach-context.mjs) y se arma en el momento de tocar el micrófono.
  */
 import type { AppLanguage, AppState, Exercise, Routine, RoutineDay, Session } from '../types/gym';
-import { computeExerciseSuggestion, getTodayISO } from '../utils/calculations';
+import { computeExerciseSuggestion, getLastExercisePerformance, getTodayISO } from '../utils/calculations';
+import { compactSets } from './compactSets';
 
 export type CoachCase = 'in_session' | 'trained_today' | 'propose_day' | 'no_routine';
 
@@ -19,10 +20,12 @@ export interface CoachContext {
     next_exercise: string;
     session_state: string;
     last_session: string;
+    /** Lo que hizo la última vez en el próximo ejercicio ("2026-12-19: 3x10@40kg"). */
+    next_last_time: string;
   };
 }
 
-interface NextStep {
+export interface NextStep {
   exercise: Exercise;
   setsLeft: number;
   setsPlanned: number;
@@ -129,7 +132,8 @@ function repsFor(day: RoutineDay | undefined, ex: Exercise, es: boolean): string
   return String(max ?? min ?? 10);
 }
 
-function nextStep(
+/** Próximo ejercicio del plan con series pendientes (el que está a medias cuenta primero en orden). */
+export function nextStep(
   state: AppState,
   day: RoutineDay | undefined,
   session: Session | null,
@@ -287,9 +291,21 @@ export function buildCoachContext(
       : `Hi ${name}. What do you want to train today?`;
   }
 
+  const lastPerf = step ? getLastExercisePerformance(step.exercise.id, state.sessions, session?.id) : null;
+  const next_last_time =
+    step && lastPerf
+      ? `${step.exercise.name} ${lastPerf.session.date} (${relativeDay(lastPerf.session.date, today, es)}): ${compactSets(lastPerf.sets, step.exercise)}`
+      : step
+        ? es
+          ? `${step.exercise.name}: nunca registrado`
+          : `${step.exercise.name}: never logged`
+        : es
+          ? 'sin datos'
+          : 'no data';
+
   return {
     case: coachCase,
     firstMessage,
-    dynamicVariables: { today_plan, next_exercise, session_state, last_session },
+    dynamicVariables: { today_plan, next_exercise, session_state, last_session, next_last_time },
   };
 }

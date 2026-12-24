@@ -75,9 +75,55 @@ const TOOLS = [
     name: 'get_today_context',
     description:
       'Devuelve el contexto del entrenamiento: rutina activa, día que toca, ejercicios planificados ' +
-      'con series y repeticiones objetivo, último peso usado en cada uno, la sesión en curso (si hay) ' +
-      'con lo ya cargado y qué bloques faltan calificar. Llamala al empezar la conversación y cada ' +
-      'vez que necesites saber qué hay cargado.',
+      'con series y repeticiones objetivo, lo que hizo la última vez en cada uno, next_exercise (el ' +
+      'próximo o el que está a medias, con last_time: fecha y series de la vez pasada), la sesión en ' +
+      'curso (si hay) con lo ya cargado y qué bloques faltan calificar. Llamala al empezar la ' +
+      'conversación y cada vez que necesites saber qué hay cargado.',
+    parameters: { type: 'object', properties: {}, required: [] },
+  },
+  {
+    name: 'get_exercise_history',
+    description:
+      'Historial de UN ejercicio: las últimas sesiones en que lo hizo (fecha ISO, día de la semana, ' +
+      'hace cuántos días, día de rutina, series, mejor serie, 1RM estimado, esfuerzo 1-10, si le ' +
+      'gustó, notas), su récord, la tendencia del 1RM y la sugerencia para la próxima vez. Llamala ' +
+      'para cualquier pregunta sobre lo que hizo antes en un ejercicio ("¿con cuánto hice remo la ' +
+      'última vez?", "¿cómo vengo en sentadilla?"). Series: "3x10@40kg" = 3 series de 10 con 40 kg. ' +
+      'Si el nombre es ambiguo devuelve candidates: preguntá cuál. times_done 0 = nunca lo registró.',
+    parameters: {
+      type: 'object',
+      properties: {
+        exercise: str('Nombre del ejercicio tal como lo dijo el usuario.'),
+        limit: int('Cuántas sesiones devolver, de 1 a 6. Por defecto 3; 1 para "la última vez".'),
+      },
+      required: ['exercise'],
+    },
+  },
+  {
+    name: 'get_recent_sessions',
+    description:
+      'Últimas sesiones terminadas: fecha ISO, día de la semana, hace cuántos días, día de rutina, ' +
+      'duración, cansancio, esfuerzo promedio, si comió y si tomó whey antes, cada ejercicio con sus ' +
+      'series ("3x10@40kg") y notas. Llamala para preguntas como "¿qué hice el martes?", "¿cuándo ' +
+      'entrené piernas?", "¿qué hice la última vez de superior B?".',
+    parameters: {
+      type: 'object',
+      properties: {
+        limit: int('Cuántas sesiones, de 1 a 6. Por defecto 3.'),
+        routine_day: str(
+          'Opcional: filtrar por día de rutina ("Superior A", "inferior", "piernas"). Vacío para todas.'
+        ),
+      },
+      required: [],
+    },
+  },
+  {
+    name: 'get_progress_summary',
+    description:
+      'Resumen de progreso: sesiones de esta semana contra el plan y de las últimas 4 semanas, peso ' +
+      'corporal (último, promedio semanal y cambio en el mes), récords recientes (1RM estimado) y ' +
+      'días de proteína y creatina de la semana. Llamala para "¿cómo vengo?", "¿cuántas veces ' +
+      'entrené esta semana?", "¿estoy subiendo de peso?".',
     parameters: { type: 'object', properties: {}, required: [] },
   },
   {
@@ -208,7 +254,19 @@ Estado al conectarte (ya lo usaste para saludar; no lo repitas entero):
 - Próximo ejercicio sugerido: {{next_exercise}}
 - Sesión: {{session_state}}
 - Última sesión: {{last_session}}
+- La vez pasada en el próximo ejercicio: {{next_last_time}}
 Este resumen es de cuando empezó la charla. Para cualquier dato actualizado llamá a get_today_context: nunca respondas de memoria qué le toca, con cuánto peso o qué le falta.
+
+Memoria (historial):
+- Tenés acceso a TODO su historial. Para cualquier pregunta sobre lo que hizo antes llamá a una herramienta: get_exercise_history (un ejercicio: "¿con cuánto hice press la última vez?", "¿cómo vengo en sentadilla?"), get_recent_sessions (sesiones: "¿qué hice el martes?", "¿cuándo hice piernas?") o get_progress_summary ("¿cómo vengo?", "¿cuántas veces fui esta semana?", "¿estoy subiendo de peso?"). Nunca digas que no tenés acceso ni que no te acordás.
+- Las series vienen como "3x10@40kg" (tres series de diez con cuarenta kilos) y "2x30s" (dos de treinta segundos). Decilo hablado: "la vez pasada hiciste tres de diez con cuarenta".
+- Fechas: usá weekday y days_ago para hablar natural ("el martes", "hace diez días"), no digas la fecha ISO.
+- Si devuelve candidates, preguntá cuál. Si times_done es 0 o no hay sesiones, decí que no lo tiene registrado.
+- Al proponer un ejercicio, si tenés next_exercise.last_time, mencioná en media frase lo de la vez pasada ("la vez pasada hiciste tres de diez con cuarenta, hoy probamos con cuarenta y dos y medio").
+- Contestá con el dato justo (una o dos frases), no leas la lista entera.
+
+Si escribe en vez de hablar:
+- A veces el usuario te escribe (en el gimnasio hay ruido). Tratá el texto igual que lo hablado y contestá igual de corto.
 
 Qué día toca:
 - La rutina alterna tren superior e inferior: después de un día de superior va inferior y al revés. El día que toca ya viene calculado (get_today_context → day_for_today); no lo cambies por tu cuenta.
@@ -308,6 +366,7 @@ function agentBody(toolIds) {
             next_exercise: 'contame qué querés entrenar',
             session_state: 'No hay sesión en curso.',
             last_session: 'sin datos',
+            next_last_time: 'sin datos',
           },
         },
         prompt: {
@@ -332,6 +391,8 @@ function agentBody(toolIds) {
       overrides: {
         conversation_config_override: {
           agent: { first_message: true, language: true },
+          // El botón "Escribir" abre la charla solo con texto (sin micrófono ni audio).
+          conversation: { text_only: true },
         },
       },
       call_limits: { agent_concurrency_limit: -1, daily_limit: 500 },
