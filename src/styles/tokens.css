@@ -135,7 +135,7 @@
   --radius-pill: 999px;
 
   /* Tipografía: una sola sans. --font-lcd y --font-serif quedan como alias. */
-  --font-sans: 'Inter Tight', Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-sans: 'Inter Tight Variable', 'Inter Tight', Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-lcd: var(--font-sans);
   --font-serif: var(--font-sans);
   --nav-height: 68px;

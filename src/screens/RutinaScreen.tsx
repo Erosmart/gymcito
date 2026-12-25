@@ -264,6 +264,7 @@ export function RutinaScreen({ store, onStartDay, language }: RutinaScreenProps)
                   type="button"
                   className="btn btn-sm btn-danger"
                   onClick={() => {
+                    if (!window.confirm(ru.deleteDayConfirm(currentDay.name))) return;
                     const remaining = activeRoutine.days.filter((d) => d.id !== currentDay.id);
                     store.removeDayFromRoutine(activeRoutine.id, currentDay.id);
                     if (remaining[0]) setSelectedDayId(remaining[0].id);

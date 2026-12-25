@@ -1,20 +1,34 @@
-const CACHE_NAME = 'gymcito-offline-v4';
-const CORE_URLS = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg'];
+// Caché para usar Gymcito sin señal. vite.config.ts completa estos dos valores en cada build.
+const VERSION = '__VERSION__';
+const FILES = ['__FILES__'];
 
-// En la instalación se guarda el index y también los archivos de /assets que referencia
-// (JS y CSS con hash), para que la app abra sin conexión desde la primera visita.
+const PREFIX = 'gymcito-offline-';
+const CACHE_NAME = PREFIX + VERSION;
+const CORE_URLS = ['/index.html', '/manifest.webmanifest', '/icon.svg'];
+// Figura de "Cómo se hace".
+const EXTRA_URLS = ['/exercises/human.json', '/exercises/human.bin'];
+// Con señal muy mala no se espera más que esto: se abre la versión guardada.
+const NAVIGATION_TIMEOUT_MS = 3000;
+
 async function precache() {
   const cache = await caches.open(CACHE_NAME);
-  await cache.addAll(CORE_URLS);
-  try {
-    const response = await fetch('/index.html', { cache: 'no-store' });
-    if (!response.ok) return;
-    const html = await response.text();
-    const assetUrls = Array.from(html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)).map((m) => m[1]);
-    if (assetUrls.length > 0) await cache.addAll(Array.from(new Set(assetUrls)));
-  } catch {
-    // Sin conexión durante la instalación: se cachea al navegar.
-  }
+  await cache.addAll(CORE_URLS.map((url) => new Request(url, { cache: 'no-cache' })));
+  // Los archivos con hash no cambian: si la versión anterior ya los tenía, se reusan.
+  await Promise.all(
+    FILES.map(async (url) => {
+      const known = await caches.match(url);
+      await cache.put(url, known || (await fetchOk(url)));
+    })
+  );
+  await Promise.all(
+    EXTRA_URLS.map((url) => fetchOk(url).then((r) => cache.put(url, r)).catch(() => undefined))
+  );
+}
+
+async function fetchOk(url) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`${response.status} ${url}`);
+  return response;
 }
 
 self.addEventListener('install', (event) => {
@@ -26,46 +40,77 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
+      .then((keys) => {
+        // Se conserva la versión anterior por si quedó una pestaña abierta con ella.
+        const old = keys.filter((k) => k.startsWith(PREFIX) && k !== CACHE_NAME);
+        return Promise.all(old.slice(0, -1).map((k) => caches.delete(k)));
+      })
       .then(() => self.clients.claim())
   );
 });
 
-function saveToCache(request, response) {
-  if (response && response.status === 200 && response.type === 'basic') {
-    const copy = response.clone();
-    caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+function isCacheable(response) {
+  return response && response.status === 200 && response.type === 'basic';
+}
+
+async function save(request, response) {
+  if (isCacheable(response)) {
+    const cache = await caches.open(CACHE_NAME);
+    await cache.put(request, response.clone());
   }
   return response;
+}
+
+const savedIndex = async () => {
+  const cache = await caches.open(CACHE_NAME);
+  return (await cache.match('/index.html')) || caches.match('/index.html');
+};
+
+async function navigate(request) {
+  const network = fetch(request);
+  // Si al final contesta tarde o falla, no queda un error suelto.
+  network.catch(() => undefined);
+  const timeout = new Promise((resolve) => setTimeout(resolve, NAVIGATION_TIMEOUT_MS));
+  try {
+    const response = await Promise.race([network, timeout]);
+    if (response && response.ok) return response;
+    // Error del servidor o demasiada demora.
+    return (await savedIndex()) || (await network);
+  } catch {
+    return (await savedIndex()) || Response.error();
+  }
 }
 
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET') return;
-
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  // La API y el login siempre van a la red.
+  if (url.pathname.startsWith('/api/')) return;
 
-  // Navegación: primero la red (para recibir versiones nuevas) y, sin conexión, el index guardado.
   if (request.mode === 'navigate') {
-    event.respondWith(
-      fetch(request)
-        .then((response) => {
-          if (response && response.status === 200 && response.type === 'basic') {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', copy));
-          }
-          return response;
-        })
-        .catch(() => caches.match('/index.html').then((cached) => cached || caches.match('/')))
-    );
+    event.respondWith(navigate(request));
     return;
   }
 
   // Archivos con hash: primero el caché (nunca cambian).
   if (url.pathname.startsWith('/assets/')) {
     event.respondWith(
-      caches.match(request).then((cached) => cached || fetch(request).then((r) => saveToCache(request, r)))
+      caches.match(request).then((cached) => cached || fetch(request).then((r) => save(request, r)))
+    );
+    return;
+  }
+
+  // Figura 3D: se muestra la guardada y se actualiza detrás.
+  if (url.pathname.startsWith('/exercises/')) {
+    event.respondWith(
+      caches.match(request).then((cached) => {
+        const fresh = fetch(request).then((r) => save(request, r));
+        if (!cached) return fresh;
+        event.waitUntil(fresh.catch(() => undefined));
+        return cached;
+      })
     );
     return;
   }
@@ -73,7 +118,7 @@ self.addEventListener('fetch', (event) => {
   // Resto (manifest, ícono): red primero, caché como respaldo.
   event.respondWith(
     fetch(request)
-      .then((r) => saveToCache(request, r))
-      .catch(() => caches.match(request))
+      .then((r) => save(request, r))
+      .catch(async () => (await caches.match(request)) || Response.error())
   );
 });

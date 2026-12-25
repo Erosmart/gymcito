@@ -168,10 +168,18 @@ function loadState(): AppState {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return INITIAL_APP_STATE;
     const stored = normalizeState(JSON.parse(raw));
-    return stored ? mergeNewSeedData(stored) : INITIAL_APP_STATE;
+    if (stored) return mergeNewSeedData(stored);
   } catch {
-    return INITIAL_APP_STATE;
+    // sigue abajo
   }
+  // Datos ilegibles: se guarda una copia antes de arrancar de cero, para poder recuperarlos.
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) localStorage.setItem(`${STORAGE_KEY}_unreadable`, raw);
+  } catch {
+    // sin lugar para la copia
+  }
+  return INITIAL_APP_STATE;
 }
 
 export function useGymStore() {

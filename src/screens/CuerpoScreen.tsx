@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { BottomSheet } from '../components/BottomSheet';
+import { useBackToClose } from '../hooks/useBackToClose';
 import { MiniChart } from '../components/MiniChart';
 import { MEASUREMENT_PROTOCOL } from '../data/seedData';
 import { APP_COPY, detectLanguage } from '../i18n/appCopy';
@@ -109,6 +110,8 @@ export function CuerpoScreen({ store, language, studyAvailable = false, guest = 
   const [showAnthro2023, setShowAnthro2023] = useState(false);
   const [showNutrition2023, setShowNutrition2023] = useState(false);
   const [lightboxPhoto, setLightboxPhoto] = useState<BodyPhoto | null>(null);
+
+  useBackToClose(lightboxPhoto !== null, () => setLightboxPhoto(null));
 
   // Form state for new body measurement
   const [date, setDate] = useState(getTodayISO());
@@ -596,7 +599,11 @@ export function CuerpoScreen({ store, language, studyAvailable = false, guest = 
                       className="btn btn-sm btn-glass"
                       style={{ minHeight: 30, padding: '4px 8px' }}
                       aria-label={cu.deleteMeasurement}
-                      onClick={() => store.deleteMeasurement(m.id)}
+                      onClick={() => {
+                        if (window.confirm(cu.deleteConfirm(formatDateShort(m.date)))) {
+                          store.deleteMeasurement(m.id);
+                        }
+                      }}
                     >
                       <Trash2 size={13} />
                     </button>

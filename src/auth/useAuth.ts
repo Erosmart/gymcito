@@ -9,28 +9,66 @@ export interface AuthUser {
 
 export type AuthStatus = 'checking' | 'signedOut' | 'signedIn' | 'disabled';
 
+/** Última cuenta con sesión en este navegador: permite abrir la app sin señal y sin esperar. */
+const USER_KEY = 'gymcito_user_v1';
+
+function readUser(): AuthUser | null {
+  try {
+    const u = JSON.parse(localStorage.getItem(USER_KEY) ?? 'null') as AuthUser | null;
+    return u && typeof u.id === 'string' ? u : null;
+  } catch {
+    return null;
+  }
+}
+
+function rememberUser(user: AuthUser | null) {
+  try {
+    if (user) localStorage.setItem(USER_KEY, JSON.stringify(user));
+    else localStorage.removeItem(USER_KEY);
+  } catch {
+    // ignore
+  }
+}
+
 /**
- * Estado del login. Al cargar la página pregunta la sesión una sola vez (también recoge el
- * regreso de un login con Google). Sin backend configurado devuelve `disabled`.
+ * Estado del login. Si este navegador ya tenía una sesión, arranca con ella y la confirma en
+ * segundo plano: solo se cierra si el servidor contesta que terminó. Sin red no se cierra nada
+ * (en el gimnasio es lo normal). Sin backend configurado devuelve `disabled`.
  */
 export function useAuth() {
-  const [status, setStatus] = useState<AuthStatus>(BACKEND_ENABLED ? 'checking' : 'disabled');
-  const [user, setUser] = useState<AuthUser | null>(null);
+  const [user, setUser] = useState<AuthUser | null>(() => (BACKEND_ENABLED ? readUser() : null));
+  const [status, setStatus] = useState<AuthStatus>(() =>
+    !BACKEND_ENABLED ? 'disabled' : user ? 'signedIn' : 'checking'
+  );
 
   const refresh = useCallback(async () => {
     if (!BACKEND_ENABLED) return null;
+    let failed = false;
     try {
-      const { data } = await backend().auth.getSession();
-      const u = data.session?.user;
+      const { data, error } = await backend().auth.getSession();
+      const u = data?.session?.user;
       if (u) {
         const next: AuthUser = { id: u.id, email: u.email ?? null, name: u.name ?? null };
-        setUser(next);
+        rememberUser(next);
+        setUser((prev) =>
+          prev && prev.id === next.id && prev.email === next.email && prev.name === next.name
+            ? prev
+            : next
+        );
         setStatus('signedIn');
         return next;
       }
+      failed = Boolean(error);
     } catch {
-      // Sin red: se trata como sesión cerrada; la app sigue en modo local.
+      failed = true;
     }
+    const known = readUser();
+    if (failed && known) {
+      setUser((prev) => prev ?? known);
+      setStatus('signedIn');
+      return known;
+    }
+    rememberUser(null);
     setUser(null);
     setStatus('signedOut');
     return null;
@@ -38,12 +76,25 @@ export function useAuth() {
 
   useEffect(() => {
     void refresh();
+    const onOnline = () => void refresh();
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
   }, [refresh]);
 
-  const signOut = useCallback(async () => {
-    if (BACKEND_ENABLED) await backend().auth.signOut();
+  /** Devuelve false si no se pudo cerrar (por ejemplo, sin conexión). */
+  const signOut = useCallback(async (): Promise<boolean> => {
+    if (BACKEND_ENABLED) {
+      try {
+        const { error } = await backend().auth.signOut();
+        if (error) return false;
+      } catch {
+        return false;
+      }
+    }
+    rememberUser(null);
     setUser(null);
     setStatus('signedOut');
+    return true;
   }, []);
 
   return { status, user, refresh, signOut };

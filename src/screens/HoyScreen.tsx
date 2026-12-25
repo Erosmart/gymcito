@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Award,
@@ -130,6 +130,7 @@ interface PersistedDraftState {
   sessionId: string;
   activeDraft: ActiveBlockDraft | null;
   skippedIds: string[];
+  pendingRating?: { blockId: string; label: string } | null;
 }
 
 const DRAFT_STORAGE_KEY = 'gymcito_active_draft_v1';
@@ -232,7 +233,7 @@ export function HoyScreen({
   );
 
   const [step, setStep] = useState<GuideStep>(() =>
-    restored?.activeDraft ? 'log_set' : 'pick_exercise'
+    restored?.activeDraft ? 'log_set' : restored?.pendingRating ? 'rate_effort' : 'pick_exercise'
   );
   const [techniqueEx, setTechniqueEx] = useState<Exercise | null>(null);
   const [pendingExercise, setPendingExercise] = useState<Exercise | null>(null);
@@ -271,7 +272,7 @@ export function HoyScreen({
 
   // Escala de esfuerzo: al cerrar cada bloque se pregunta cómo se sintió (1 a 10) y si gustó.
   const [pendingRating, setPendingRating] = useState<{ blockId: string; label: string } | null>(
-    null
+    () => restored?.pendingRating ?? null
   );
   const [ratingEffort, setRatingEffort] = useState<number | null>(null);
   const [ratingEnjoyment, setRatingEnjoyment] = useState<Enjoyment | null>(null);
@@ -279,6 +280,14 @@ export function HoyScreen({
   const [finishAteBefore, setFinishAteBefore] = useState<boolean>(true);
   const [finishWhey, setFinishWhey] = useState<WheyTiming>('despues');
   const [finishNotes, setFinishNotes] = useState<string>('');
+
+  const lastSaveRef = useRef(0);
+  // En un teléfono lento el segundo toque llega cuando la pantalla termina de actualizarse: el
+  // margen contra el doble toque se cuenta desde ahí.
+  const loggedCount = activeDraft?.setsLogged.length ?? 0;
+  useEffect(() => {
+    if (lastSaveRef.current > 0) lastSaveRef.current = Date.now();
+  }, [loggedCount]);
 
   // PR Toast
   const [prToast, setPrToast] = useState<string | null>(null);
@@ -299,8 +308,9 @@ export function HoyScreen({
       sessionId: activeSession.id,
       activeDraft,
       skippedIds,
+      pendingRating,
     });
-  }, [activeSession, activeDraft, skippedIds]);
+  }, [activeSession, activeDraft, skippedIds, pendingRating]);
 
   // Sync on session switch/close
   useEffect(() => {
@@ -308,6 +318,7 @@ export function HoyScreen({
       setStep('pick_exercise');
       setPendingExercise(null);
       setActiveDraft(null);
+      setPendingRating(null);
       setSkippedIds([]);
       setShowConfirmOptions(false);
       restTimer.stop();
@@ -719,6 +730,9 @@ export function HoyScreen({
 
   const handleSaveSet = (confirmMode: 'none' | 'missing_reps' | 'missing_weight' | 'check_both' = 'none') => {
     if (!activeSession || !activeDraft || !currentExercise) return;
+    // Un doble toque sin querer no carga dos series.
+    if (Date.now() - lastSaveRef.current < 700) return;
+    lastSaveRef.current = Date.now();
 
     const asIncomplete = confirmMode !== 'none';
     const existingForEx = activeDraft.setsLogged.filter(
@@ -936,7 +950,7 @@ export function HoyScreen({
   const commitDirectWeight = () => {
     const parsed = Number(weightDraftText.trim().replace(',', '.'));
     if (!Number.isNaN(parsed) && parsed >= 0 && parsed <= 600) {
-      setWeightKg(Math.round(parsed * 2) / 2);
+      setWeightKg(Math.round(parsed * 4) / 4);
     }
     setEditingWeightDirect(false);
   };
@@ -1990,7 +2004,7 @@ export function HoyScreen({
                   type="button"
                   className="btn btn-solid"
                   style={{ padding: 0, fontSize: 13 }}
-                  onClick={() => setWeightKg((w) => Math.max(0, Math.round((w - 5) * 2) / 2))}
+                  onClick={() => setWeightKg((w) => Math.max(0, Math.round((w - 5) * 4) / 4))}
                 >
                   -5
                 </button>
@@ -1999,7 +2013,7 @@ export function HoyScreen({
                   className="btn btn-solid"
                   style={{ padding: 0, fontSize: 13 }}
                   onClick={() =>
-                    setWeightKg((w) => Math.max(0, Math.round((w - weightStepSmall) * 2) / 2))
+                    setWeightKg((w) => Math.max(0, Math.round((w - weightStepSmall) * 4) / 4))
                   }
                 >
                   -{weightStepSmall}
@@ -2051,7 +2065,7 @@ export function HoyScreen({
                   className="btn btn-solid"
                   style={{ padding: 0, fontSize: 13 }}
                   onClick={() =>
-                    setWeightKg((w) => Math.round((w + weightStepSmall) * 2) / 2)
+                    setWeightKg((w) => Math.round((w + weightStepSmall) * 4) / 4)
                   }
                 >
                   +{weightStepSmall}
@@ -2060,7 +2074,7 @@ export function HoyScreen({
                   type="button"
                   className="btn btn-solid"
                   style={{ padding: 0, fontSize: 13 }}
-                  onClick={() => setWeightKg((w) => Math.round((w + 5) * 2) / 2)}
+                  onClick={() => setWeightKg((w) => Math.round((w + 5) * 4) / 4)}
                 >
                   +5
                 </button>

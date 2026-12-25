@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -11,25 +11,47 @@ import {
   TrendingUp,
   UserRound,
 } from 'lucide-react';
-import { AuthScreen } from './auth/AuthScreen';
-import { useCloudSync, type SyncStatus } from './auth/cloudSync';
+import {
+  forgetLocalOwner,
+  keepGuestDataOnSignIn,
+  useCloudSync,
+  type SyncStatus,
+} from './auth/cloudSync';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { useAuth } from './auth/useAuth';
-import { LandingPage } from './landing/LandingPage';
-import { Onboarding } from './landing/Onboarding';
 import { detectLanguage } from './landing/copy';
 import { APP_COPY } from './i18n/appCopy';
-import { PerfilScreen } from './screens/PerfilScreen';
 import { LazyVoiceCoachButton } from './voice';
-import { CuerpoScreen } from './screens/CuerpoScreen';
-import { EjerciciosScreen } from './screens/EjerciciosScreen';
-import { HoyScreen } from './screens/HoyScreen';
-import { ProgresoScreen } from './screens/ProgresoScreen';
-import { RutinaScreen } from './screens/RutinaScreen';
 import { useGymStore } from './store/useGymStore';
 import { routineIdForSplit } from './onboarding/plan';
 import { saveStudy } from './studies/saveStudy';
 import { useStudyAvailability } from './studies/studyApi';
 import type { AppLanguage, OnboardingStepId, SplitPreference, TabId } from './types/gym';
+
+// Cada pantalla se baja por separado: la primera carga trae solo lo que se va a ver.
+const screens = {
+  hoy: () => import('./screens/HoyScreen'),
+  rutina: () => import('./screens/RutinaScreen'),
+  ejercicios: () => import('./screens/EjerciciosScreen'),
+  progreso: () => import('./screens/ProgresoScreen'),
+  cuerpo: () => import('./screens/CuerpoScreen'),
+  perfil: () => import('./screens/PerfilScreen'),
+};
+const HoyScreen = lazy(() => screens.hoy().then((m) => ({ default: m.HoyScreen })));
+const RutinaScreen = lazy(() => screens.rutina().then((m) => ({ default: m.RutinaScreen })));
+const EjerciciosScreen = lazy(() =>
+  screens.ejercicios().then((m) => ({ default: m.EjerciciosScreen }))
+);
+const ProgresoScreen = lazy(() => screens.progreso().then((m) => ({ default: m.ProgresoScreen })));
+const CuerpoScreen = lazy(() => screens.cuerpo().then((m) => ({ default: m.CuerpoScreen })));
+const PerfilScreen = lazy(() => screens.perfil().then((m) => ({ default: m.PerfilScreen })));
+const LandingPage = lazy(() =>
+  import('./landing/LandingPage').then((m) => ({ default: m.LandingPage }))
+);
+const Onboarding = lazy(() =>
+  import('./landing/Onboarding').then((m) => ({ default: m.Onboarding }))
+);
+const AuthScreen = lazy(() => import('./auth/AuthScreen').then((m) => ({ default: m.AuthScreen })));
 
 const NAV_ITEMS: { id: TabId; Icon: typeof PlayCircle }[] = [
   { id: 'hoy', Icon: PlayCircle },
@@ -41,6 +63,16 @@ const NAV_ITEMS: { id: TabId; Icon: typeof PlayCircle }[] = [
 ];
 
 export function App() {
+  return (
+    <ErrorBoundary>
+      <Suspense fallback={<div className="app-loading" aria-busy="true" />}>
+        <AppContent />
+      </Suspense>
+    </ErrorBoundary>
+  );
+}
+
+function AppContent() {
   const store = useGymStore();
   const [activeTab, setActiveTab] = useState<TabId>('hoy');
   const [preselectedDayId, setPreselectedDayId] = useState<string | null>(null);
@@ -71,6 +103,7 @@ export function App() {
     userId: signedIn ? auth.user?.id ?? null : null,
     state: store.state,
     replaceState: store.replaceState,
+    clearState: store.resetToSeed,
   });
 
   const enterAsGuest = useCallback(() => {
@@ -80,14 +113,43 @@ export function App() {
   }, []);
 
   const { resetToSeed } = store;
+  const { flush } = sync;
   const handleSignOut = useCallback(async () => {
-    await auth.signOut();
+    const es = language === 'es';
+    // Lo que no llegó a la nube se perdería al limpiar este navegador: se sube o se avisa.
+    if (!(await flush())) {
+      const leave = window.confirm(
+        es
+          ? 'Hay cambios que todavía no se subieron a tu cuenta. Si cerrás sesión ahora, se pierden. ¿Cerrar igual?'
+          : "Some changes haven't been uploaded to your account yet. If you sign out now, they will be lost. Sign out anyway?"
+      );
+      if (!leave) return;
+    }
+    if (!(await auth.signOut())) {
+      window.alert(
+        es
+          ? 'No se pudo cerrar la sesión. Revisá tu conexión y probá de nuevo.'
+          : "Couldn't sign out. Check your connection and try again."
+      );
+      return;
+    }
     // Los datos de la cuenta no quedan en este navegador al cerrar sesión.
+    forgetLocalOwner();
     resetToSeed();
     writeGuestFlag(false);
     setGuest(false);
     setScreen('landing');
-  }, [auth, resetToSeed]);
+  }, [auth, flush, language, resetToSeed]);
+
+  // Las demás pestañas se bajan cuando la app ya está quieta: después abren al instante.
+  const inApp = signedIn || guest;
+  useEffect(() => {
+    if (!inApp) return;
+    const id = window.setTimeout(() => {
+      Object.values(screens).forEach((load) => void load().catch(() => undefined));
+    }, 1200);
+    return () => window.clearTimeout(id);
+  }, [inApp]);
 
   // Al iniciar sesión deja de ser invitado.
   useEffect(() => {
@@ -212,6 +274,7 @@ export function App() {
   const showCoach = activeTab === 'hoy' && signedIn;
   // Un invitado pasa al login; lo cargado sin cuenta se sube al crearla.
   const requestSignIn = () => {
+    keepGuestDataOnSignIn();
     writeGuestFlag(false);
     setGuest(false);
     setScreen('auth');
@@ -239,6 +302,8 @@ export function App() {
           </div>
         )}
 
+        <ErrorBoundary key={activeTab}>
+        <Suspense fallback={<div className="screen-loading" aria-busy="true" />}>
         {activeTab === 'hoy' && (
           <HoyScreen
             store={store}
@@ -272,9 +337,12 @@ export function App() {
             onResumeOnboarding={resumeOnboarding}
           />
         )}
+        </Suspense>
+        </ErrorBoundary>
       </main>
 
       {showCoach && (
+        <ErrorBoundary silent>
         <Suspense fallback={null}>
           <LazyVoiceCoachButton
             store={store}
@@ -282,6 +350,7 @@ export function App() {
             onRequestSignIn={requestSignIn}
           />
         </Suspense>
+        </ErrorBoundary>
       )}
 
       <nav className="bottom-nav" aria-label={nav.aria}>

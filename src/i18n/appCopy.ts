@@ -458,6 +458,7 @@ const es = {
     train: 'Entrenar',
     dayNameAria: 'Nombre del día',
     deleteDay: 'Eliminar día',
+    deleteDayConfirm: (name: string) => `¿Borrar el día “${name}” de la rutina? Tus sesiones guardadas no se tocan.`,
     emptyDay: 'Este día todavía no tiene ejercicios.',
     rest: (s: number) => `Descanso: ${s} s`,
     next: 'Próxima:',
@@ -520,6 +521,7 @@ const es = {
     calf: 'Pantorrilla',
     log: (n: number) => `Registro de mediciones (${n})`,
     deleteMeasurement: 'Eliminar medición',
+    deleteConfirm: (date: string) => `¿Borrar la medición del ${date}?`,
     viewPhoto: (label: string) => `Ver foto ${label}`,
     protocol: 'Protocolo de medición corporal',
     protocolText:
@@ -1073,6 +1075,7 @@ const en: AppCopy = {
     train: 'Train',
     dayNameAria: 'Day name',
     deleteDay: 'Delete day',
+    deleteDayConfirm: (name: string) => `Delete “${name}” from the routine? Your saved sessions stay.`,
     emptyDay: 'This day has no exercises yet.',
     rest: (s: number) => `Rest: ${s} s`,
     next: 'Next:',
@@ -1135,6 +1138,7 @@ const en: AppCopy = {
     calf: 'Calf',
     log: (n: number) => `Measurement log (${n})`,
     deleteMeasurement: 'Delete measurement',
+    deleteConfirm: (date: string) => `Delete the measurement from ${date}?`,
     viewPhoto: (label: string) => `View photo ${label}`,
     protocol: 'Body measurement protocol',
     protocolText:

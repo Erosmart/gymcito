@@ -1209,6 +1209,53 @@ textarea:focus-visible {
   }
 }
 
+/* Se usan antes de bajar cualquier pantalla: van en la primera hoja de estilos. */
+.auth-spin {
+  animation: auth-spin 0.9s linear infinite;
+}
+
+@keyframes auth-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.sync-pill {
+  position: fixed;
+  top: max(8px, env(safe-area-inset-top));
+  right: 10px;
+  z-index: 30;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  background: var(--pill-bg);
+  border: 1px solid var(--glass-border, rgba(255, 255, 255, 0.14));
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.app-loading {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--text-secondary);
+}
+
+.screen-loading {
+  min-height: 60dvh;
+}
+
+.sheet-panel:focus {
+  outline: none;
+}
+
 /* ---- Computadora y tablet ---- */
 .desk-cols,
 .desk-col {

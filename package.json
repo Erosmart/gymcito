@@ -20,6 +20,7 @@
     "@anthropic-ai/sdk": "^1.21.0",
     "@aws-amplifygen3/backend-client-js": "^1.0.0",
     "@elevenlabs/client": "^1.42.1",
+    "@fontsource-variable/inter-tight": "^6.0.0",
     "lucide-react": "^0.511.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
