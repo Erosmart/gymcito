@@ -62,16 +62,18 @@ const COPY = {
     typed: 'escrito',
     errors: {
       mic_denied:
-        'No tengo permiso para el micrófono. Habilitalo en el candado de la barra de direcciones o tocá "Escribir".',
+        'No tengo permiso para el micrófono. Habilitalo en los permisos del sitio, en el navegador, o tocá "Escribir".',
       no_mic: 'No encontré un micrófono en este dispositivo. Podés tocar "Escribir".',
+      mic_busy: 'Otra app está usando el micrófono (¿una llamada?). Cerrala y probá de nuevo, o tocá "Escribir".',
       offline: 'Estás sin conexión. El coach necesita internet; podés seguir cargando con los botones.',
       signed_out: 'Iniciá sesión para usar el coach.',
       no_backend: 'El coach necesita la app con cuenta (no anda en modo local).',
       unsupported: 'Este navegador no deja usar el micrófono acá. Podés tocar "Escribir".',
-      rate_limited: 'Usaste mucho el coach en poco tiempo. Esperá un par de minutos.',
+      rate_limited: 'Usaste mucho el coach en poco tiempo. Esperá unos minutos.',
       token_failed: 'No pude conectar con el coach. Probá de nuevo en un momento.',
       connection_failed: 'No pude conectar con el coach. Revisá la conexión y probá de nuevo.',
       dropped: 'Se cortó la conversación. Tocá el micrófono o "Escribir" para seguir.',
+      ended: 'La conversación terminó. Lo que cargaste quedó guardado; tocá el micrófono o "Escribir" para seguir.',
       send_failed: 'No pude mandar el mensaje. Probá de nuevo.',
     } satisfies Record<VoiceErrorCode, string>,
   },
@@ -110,16 +112,18 @@ const COPY = {
     coach: 'Coach',
     typed: 'typed',
     errors: {
-      mic_denied: 'No microphone permission. Allow it from the lock icon in the address bar, or tap "Type".',
+      mic_denied: 'No microphone permission. Allow it in your browser\'s site permissions, or tap "Type".',
       no_mic: 'No microphone found on this device. You can tap "Type".',
+      mic_busy: 'Another app is using the microphone (a call?). Close it and try again, or tap "Type".',
       offline: "You're offline. The coach needs internet; you can keep logging with the buttons.",
       signed_out: 'Sign in to use the coach.',
       no_backend: 'The coach needs the app with an account (not available in local mode).',
       unsupported: "This browser won't allow the microphone here. You can tap \"Type\".",
-      rate_limited: 'Too many coach sessions in a short time. Wait a couple of minutes.',
+      rate_limited: 'Too many coach sessions in a short time. Wait a few minutes.',
       token_failed: "Couldn't reach the coach. Try again in a moment.",
       connection_failed: "Couldn't connect to the coach. Check your connection and try again.",
       dropped: 'The conversation dropped. Tap the mic or "Type" to continue.',
+      ended: 'The conversation ended. What you logged is saved; tap the mic or "Type" to continue.',
       send_failed: "Couldn't send the message. Try again.",
     } satisfies Record<VoiceErrorCode, string>,
   },
@@ -170,12 +174,11 @@ export function VoiceCoachButton({
 
   // Mensaje escrito mientras conectaba: se manda al conectar.
   useEffect(() => {
-    if (!active) queuedRef.current = null; // falló o se cortó: no mandarlo en la próxima charla
-    if (connected && queuedRef.current) {
-      const pending = queuedRef.current;
-      queuedRef.current = null;
-      voice.sendText(pending);
-    }
+    const pending = queuedRef.current;
+    if (!pending || (active && !connected)) return;
+    queuedRef.current = null;
+    // Si no conectó o no salió, vuelve al campo: lo escrito no se pierde.
+    if (!connected || !voice.sendText(pending)) setDraft((d) => (d ? `${pending} ${d}` : pending));
   }, [active, connected, voice]);
 
   const signedOutOrLocal = availability === 'signed_out' || availability === 'no_backend';
@@ -200,7 +203,7 @@ export function VoiceCoachButton({
         ? Square
         : micBlocked
           ? MicOff
-          : error
+          : error && error !== 'ended'
             ? TriangleAlert
             : Mic;
 
@@ -222,7 +225,7 @@ export function VoiceCoachButton({
     const text = draft.trim();
     if (!text) return;
     if (!connected) {
-      queuedRef.current = text;
+      queuedRef.current = queuedRef.current ? `${queuedRef.current}. ${text}` : text;
       setDraft('');
       return;
     }
@@ -245,9 +248,9 @@ export function VoiceCoachButton({
     >
       {showPanel && (
         <div className="voice-coach__panel">
-          <div className="voice-coach__panel-head" role="status" aria-live="polite">
+          <div className="voice-coach__panel-head">
             <span className={`voice-coach__dot is-${status}`} aria-hidden="true" />
-            <span className="voice-coach__status">
+            <span className="voice-coach__status" role="status">
               {micMuted && !textMode && connected ? t.muted : statusText}
             </span>
             {textMode && active && <span className="voice-coach__badge">{t.textBadge}</span>}
@@ -256,7 +259,6 @@ export function VoiceCoachButton({
                 type="button"
                 className={`voice-coach__iconbtn ${micMuted ? 'is-on' : ''}`}
                 onClick={voice.toggleMic}
-                aria-pressed={micMuted}
                 aria-label={micMuted ? t.unmute : t.mute}
                 title={micMuted ? t.unmute : t.mute}
               >
@@ -278,7 +280,7 @@ export function VoiceCoachButton({
             )}
           </div>
 
-          {error && <p className="voice-coach__error">{t.errors[error]}</p>}
+          {error && <p className="voice-coach__error" role="alert">{t.errors[error]}</p>}
 
           {lines.length > 0 ? (
             <div className="voice-coach__transcript" ref={transcriptRef} aria-live="polite">
@@ -364,7 +366,6 @@ export function VoiceCoachButton({
           className="voice-coach__mic"
           onPointerDown={() => warmUp('voice')}
           onClick={() => startOrStop('voice')}
-          aria-pressed={active}
           aria-label={active ? t.stop : micBlocked && blockedText ? blockedText : t.start}
           title={active ? t.stop : t.start}
           disabled={availability === 'checking'}

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Download,
   Globe,
@@ -13,6 +13,7 @@ import {
 import { APP_COPY, LANGUAGE_NAMES } from '../i18n/appCopy';
 import type { GymStore } from '../store/useGymStore';
 import type { AppLanguage, OnboardingStepId, TrainingGoal, UserProfile } from '../types/gym';
+import { importBackupFile } from '../utils/backup';
 import { computeProteinRange } from '../utils/calculations';
 import { buildWeek, firstPendingStep, isProfileIncomplete, pendingSteps } from '../onboarding/plan';
 import { WeekStrip } from '../onboarding/WeekStrip';
@@ -82,6 +83,14 @@ export function PerfilScreen({
     system: pf.themeSystem,
   };
 
+  // Si un dato cambia por fuera del formulario (respaldo, otro dispositivo, Cuerpo), se muestra
+  // el nuevo: con el viejo, "Guardar cambios" lo pisaría.
+  useEffect(() => setName(profile.name ?? ''), [profile.name]);
+  useEffect(() => setHeight(profile.heightCm ? String(profile.heightCm) : ''), [profile.heightCm]);
+  useEffect(() => setWeight(profile.weightKg ? String(profile.weightKg) : ''), [profile.weightKg]);
+  useEffect(() => setGoal(profile.goal), [profile.goal]);
+  useEffect(() => setDays(profile.trainingDaysPerWeek), [profile.trainingDaysPerWeek]);
+
   // La meta se calcula con el peso que está escrito (aunque no se haya guardado todavía).
   const parsedWeight = parseOptionalNumber(weight);
   const weightForProtein =
@@ -134,21 +143,13 @@ export function PerfilScreen({
     setStatus(pf.proteinApplied);
   };
 
-  const handleFileImport = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const res = store.importBackupJson(String(reader.result ?? ''));
-      setBackupStatus(
-        res.ok
-          ? { ok: true, message: t.backup.restored }
-          : { ok: false, message: t.backup.importError }
-      );
-    };
-    reader.onerror = () => setBackupStatus({ ok: false, message: t.backup.importError });
-    reader.readAsText(file);
     e.target.value = '';
+    if (!file) return;
+    setBackupStatus(null);
+    const result = await importBackupFile(file, store, language);
+    if (result) setBackupStatus(result);
   };
 
   return (
@@ -305,7 +306,10 @@ export function PerfilScreen({
             type="text"
             autoComplete="given-name"
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(e) => {
+              setName(e.target.value);
+              setStatus(null);
+            }}
           />
         </div>
 
@@ -321,7 +325,7 @@ export function PerfilScreen({
               inputMode="decimal"
               value={weight}
               aria-invalid={Boolean(errors.weight)}
-              aria-describedby="profile-weight-hint"
+              aria-describedby={errors.weight ? 'profile-weight-error' : 'profile-weight-hint'}
               onChange={(e) => {
                 setWeight(e.target.value);
                 setErrors((prev) => ({ ...prev, weight: undefined }));
@@ -340,6 +344,7 @@ export function PerfilScreen({
               inputMode="decimal"
               value={height}
               aria-invalid={Boolean(errors.height)}
+              aria-describedby={errors.height ? 'profile-height-error' : undefined}
               onChange={(e) => {
                 setHeight(e.target.value);
                 setErrors((prev) => ({ ...prev, height: undefined }));
@@ -353,7 +358,8 @@ export function PerfilScreen({
         </div>
         {(errors.weight || errors.height) && (
           <div className="text-xs" role="alert" style={{ color: 'var(--danger)' }}>
-            {errors.weight ?? errors.height}
+            {errors.weight && <div id="profile-weight-error">{errors.weight}</div>}
+            {errors.height && <div id="profile-height-error">{errors.height}</div>}
           </div>
         )}
 
@@ -465,9 +471,9 @@ export function PerfilScreen({
         <input
           ref={fileInputRef}
           type="file"
-          accept="application/json"
+          accept=".json,application/json"
           style={{ display: 'none' }}
-          onChange={handleFileImport}
+          onChange={(e) => void handleFileImport(e)}
         />
         <button
           type="button"

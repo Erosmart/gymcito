@@ -3,6 +3,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { buildCoachContext } from '../src/voice/coachContext';
 import { exerciseHistory, progressSummary, recentSessions, HISTORY_MAX_SESSIONS } from '../src/voice/historyTools';
+import { matchExercise } from '../src/voice/matchExercise';
 import type { AppState, Session } from '../src/types/gym';
 import { getTodayISO } from '../src/utils/calculations';
 
@@ -134,6 +135,22 @@ const plank = exerciseHistory(fake, 'plancha baja', { language: 'es' }) as Hist;
 assert('ejercicio por tiempo', plank.sessions?.[0].sets === '2x40s', plank.sessions?.[0].sets);
 const excl = exerciseHistory(fake, 'press pecho sentado', { language: 'es', limit: 1, excludeSessionId: 'h1' }) as Hist;
 assert('excluye la sesión en curso', excl.sessions?.[0].days_ago === 8, excl.sessions?.[0].date);
+
+// 6) Cómo se les dice en el gimnasio.
+const says = (q: string, expected: string, planned: string[] = []) => {
+  const m = matchExercise(q, base.exercises, planned);
+  assert(`"${q}" → ${expected}`, (m.exercise?.id ?? m.status) === expected, m.exercise?.name ?? m.candidates.map((e) => e.name));
+};
+says('jalon al pecho', 'jalon-pecho');
+says('elevaciones laterales', 'vuelos-laterales');
+says('sillón de cuádriceps', 'banca-cuadriceps');
+says('dominadas asistidas', 'dominadas-asistidas');
+says('camilla femoral', 'banca-isquios');
+says('curl femoral', 'ambiguous');
+says('press militar', 'ambiguous');
+says('remo', 'remo-maquina', ['remo-maquina']);
+says('remo con mancuernas', 'remo-mancuerna', ['remo-maquina']);
+says('lat pulldown', 'jalon-pecho');
 
 type Rec = { ok: boolean; total: number; sessions: { day: string; exercises: { name: string; sets: string }[]; whey_before: boolean | null }[]; days_logged?: string[] };
 const rec = recentSessions(fake, { language: 'es', limit: 2 }) as Rec;

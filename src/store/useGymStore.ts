@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { mergeStates } from '../auth/mergeState';
 import { INITIAL_APP_STATE, SEED_VERSION } from '../data/seedData';
 import type {
   AppState,
@@ -18,7 +19,7 @@ import type {
   WheyTiming,
 } from '../types/gym';
 import { recordTipShown } from '../data/tips';
-import { getTodayISO, uid } from '../utils/calculations';
+import { getTodayISO, sessionEnd, uid } from '../utils/calculations';
 
 const STORAGE_KEY = 'gymcito_app_state_v1';
 
@@ -37,6 +38,14 @@ function normalizeTipsSeen(input: unknown): Record<string, TipSeen> {
   }
   return out;
 }
+
+/** Número finito o null (un texto numérico de un respaldo editado a mano también sirve). */
+function numberOrNull(value: unknown): number | null {
+  const n = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+  return typeof n === 'number' && Number.isFinite(n) ? n : null;
+}
+
+const isObject = (x: unknown): boolean => Boolean(x) && typeof x === 'object';
 
 /** Perfil: completa con los valores iniciales y limpia los campos nuevos del onboarding. */
 function normalizeProfile(input: unknown): UserProfile {
@@ -75,25 +84,41 @@ function normalizeState(input: unknown): AppState | null {
   if (!Array.isArray(parsed.exercises) || !Array.isArray(parsed.routines)) return null;
   if (parsed.exercises.length === 0 || parsed.routines.length === 0) return null;
 
+  // Fechas y horarios siempre como texto: las pantallas ordenan por ellos.
   const sessions = (Array.isArray(parsed.sessions) ? parsed.sessions : [])
-    .filter((s) => s && typeof s === 'object' && typeof s.id === 'string')
-    .map((s) => ({
-      ...s,
-      blocks: (Array.isArray(s.blocks) ? s.blocks : []).map((b) => ({
-        ...b,
-        exerciseIds: Array.isArray(b.exerciseIds) ? b.exerciseIds : [],
-        sets: Array.isArray(b.sets) ? b.sets : [],
-      })),
-      chatLog: Array.isArray(s.chatLog) ? s.chatLog : [],
-    }));
+    .filter((s) => isObject(s) && typeof s.id === 'string')
+    .map((s) => {
+      const startTime = typeof s.startTime === 'string' ? s.startTime : `${s.date ?? ''}T00:00:00.000Z`;
+      return {
+        ...s,
+        startTime,
+        date: typeof s.date === 'string' ? s.date : startTime.slice(0, 10),
+        blocks: (Array.isArray(s.blocks) ? s.blocks : []).filter(isObject).map((b) => ({
+          ...b,
+          exerciseIds: Array.isArray(b.exerciseIds) ? b.exerciseIds : [],
+          sets: (Array.isArray(b.sets) ? b.sets : []).filter(isObject).map((st) => ({
+            ...st,
+            weightKg: numberOrNull(st.weightKg),
+            reps: numberOrNull(st.reps),
+            durationSec: numberOrNull(st.durationSec),
+            timestamp: typeof st.timestamp === 'string' ? st.timestamp : startTime,
+          })),
+        })),
+        chatLog: (Array.isArray(s.chatLog) ? s.chatLog : [])
+          .filter(isObject)
+          .map((m) => (typeof m.timestamp === 'string' ? m : { ...m, timestamp: startTime })),
+      };
+    });
 
-  const routines = parsed.routines.map((r) => ({
+  const routines = parsed.routines.filter(isObject).map((r) => ({
     ...r,
     days: (Array.isArray(r.days) ? r.days : []).map((d) => ({
       ...d,
       exercises: Array.isArray(d.exercises) ? d.exercises : [],
     })),
   }));
+
+  if (routines.length === 0) return null;
 
   const activeRoutineId = routines.some((r) => r.id === parsed.activeRoutineId)
     ? (parsed.activeRoutineId as string)
@@ -117,8 +142,10 @@ function normalizeState(input: unknown): AppState | null {
     activeRoutineId,
     sessions,
     activeSessionId,
-    measurements: (Array.isArray(parsed.measurements) ? parsed.measurements : []).map((m) => ({
+    measurements: (Array.isArray(parsed.measurements) ? parsed.measurements : []).filter(isObject).map((m) => ({
       ...m,
+      date: typeof m.date === 'string' ? m.date : '',
+      weightKg: numberOrNull(m.weightKg),
       conditions: m.conditions ?? {
         fasting: false,
         morning: false,
@@ -126,8 +153,8 @@ function normalizeState(input: unknown): AppState | null {
         noWorkout: false,
       },
     })),
-    proteinLogs: Array.isArray(parsed.proteinLogs) ? parsed.proteinLogs : [],
-    creatineLogs: Array.isArray(parsed.creatineLogs) ? parsed.creatineLogs : [],
+    proteinLogs: (Array.isArray(parsed.proteinLogs) ? parsed.proteinLogs : []).filter(isObject),
+    creatineLogs: (Array.isArray(parsed.creatineLogs) ? parsed.creatineLogs : []).filter(isObject),
     tipsSeen: normalizeTipsSeen(parsed.tipsSeen),
   };
 }
@@ -163,32 +190,51 @@ function mergeNewSeedData(stored: AppState): AppState {
   };
 }
 
+/** Estado de afuera (navegador, nube, otra pestaña o respaldo), completo y con el catálogo al día. */
+export function parseState(input: unknown): AppState | null {
+  const normalized = normalizeState(input);
+  return normalized && mergeNewSeedData(normalized);
+}
+
 function loadState(): AppState {
+  let raw: string | null = null;
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return INITIAL_APP_STATE;
-    const stored = normalizeState(JSON.parse(raw));
-    if (stored) return mergeNewSeedData(stored);
+    const stored = parseState(JSON.parse(raw));
+    if (stored) return stored;
   } catch {
     // sigue abajo
   }
-  // Datos ilegibles: se guarda una copia antes de arrancar de cero, para poder recuperarlos.
+  // Datos ilegibles: se apartan antes de arrancar de cero, para poder recuperarlos. Se mueven en
+  // vez de copiarse: dos copias grandes podrían no entrar.
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) localStorage.setItem(`${STORAGE_KEY}_unreadable`, raw);
+    if (raw) {
+      localStorage.removeItem(STORAGE_KEY);
+      localStorage.setItem(`${STORAGE_KEY}_unreadable`, raw);
+    }
   } catch {
-    // sin lugar para la copia
+    // sin acceso al almacenamiento
   }
   return INITIAL_APP_STATE;
 }
+
+/** Estados que vinieron de la nube o de otra pestaña: no son cambios hechos acá. */
+const externalStates = new WeakSet<AppState>();
+export const isExternalState = (state: AppState) => externalStates.has(state);
 
 export function useGymStore() {
   const [state, setState] = useState<AppState>(loadState);
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
 
+  /** Último estado que coincide con lo guardado en el navegador. */
+  const storedRef = useRef(state);
+
   useEffect(() => {
+    if (state === storedRef.current) return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      storedRef.current = state;
       setStorageWarning(null);
     } catch {
       setStorageWarning(
@@ -196,6 +242,29 @@ export function useGymStore() {
       );
     }
   }, [state]);
+
+  // Otra pestaña guardó algo: se toma, para que esta no lo pise después con su copia vieja.
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== STORAGE_KEY || !event.newValue) return;
+      // Acá hay algo que no se pudo guardar: no se descarta.
+      if (stateRef.current !== storedRef.current) return;
+      try {
+        const next = parseState(JSON.parse(event.newValue));
+        if (!next) return;
+        externalStates.add(next);
+        storedRef.current = next;
+        stateRef.current = next;
+        setState(next);
+      } catch {
+        // ilegible: se sigue con lo de esta pestaña
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
 
   const activeRoutine =
     state.routines.find((r) => r.id === state.activeRoutineId) ?? state.routines[0];
@@ -398,12 +467,13 @@ export function useGymStore() {
         notes?: string;
       }
     ) => {
-      const endIso = new Date().toISOString();
+      const nowIso = new Date().toISOString();
       setState((prev) => ({
         ...prev,
         activeSessionId: prev.activeSessionId === sessionId ? null : prev.activeSessionId,
         sessions: prev.sessions.map((s) => {
           if (s.id !== sessionId) return s;
+          const endIso = sessionEnd(s, nowIso);
           const mins = Math.max(
             1,
             Math.round((new Date(endIso).getTime() - new Date(s.startTime).getTime()) / 60000)
@@ -476,6 +546,49 @@ export function useGymStore() {
       }),
     }));
   }, []);
+
+  /**
+   * Agrega una serie a un ejercicio de cualquier sesión (también ya terminada): va al último
+   * bloque de ese ejercicio y, si no hay ninguno, a un bloque nuevo al final.
+   */
+  const addSetToSession = useCallback(
+    (sessionId: string, exerciseId: string, set: Omit<LoggedSet, 'id' | 'setNumber'>): void => {
+      const setId = uid('set');
+      const blockId = uid('blk');
+      setState((prev) => ({
+        ...prev,
+        sessions: prev.sessions.map((s) => {
+          if (s.id !== sessionId) return s;
+          const target = [...s.blocks].reverse().find((b) => b.exerciseIds.includes(exerciseId));
+          if (!target) {
+            const block: SessionBlock = {
+              id: blockId,
+              order: Math.max(0, ...s.blocks.map((b) => b.order || 0)) + 1,
+              mode: 'individual',
+              exerciseIds: [exerciseId],
+              sets: [{ ...set, id: setId, exerciseId, setNumber: 1 }],
+              startedAt: set.timestamp,
+              completedAt: set.timestamp,
+            };
+            return { ...s, blocks: [...s.blocks, block] };
+          }
+          const setNumber = target.sets.filter((st) => st.exerciseId === exerciseId).length + 1;
+          const added: LoggedSet = {
+            ...set,
+            id: setId,
+            exerciseId,
+            setNumber,
+            roundNumber: set.roundNumber ?? (target.mode === 'circuit' ? setNumber : undefined),
+          };
+          return {
+            ...s,
+            blocks: s.blocks.map((b) => (b === target ? { ...b, sets: [...b.sets, added] } : b)),
+          };
+        }),
+      }));
+    },
+    []
+  );
 
   const addExercise = useCallback((exercise: Omit<Exercise, 'id'>) => {
     const newEx: Exercise = { ...exercise, id: uid('ex') };
@@ -612,18 +725,40 @@ export function useGymStore() {
 
   const addMeasurement = useCallback((measurement: Omit<BodyMeasurement, 'id'>) => {
     const created: BodyMeasurement = { ...measurement, id: uid('meas') };
-    setState((prev) => ({
-      ...prev,
-      measurements: [created, ...prev.measurements].sort((a, b) =>
-        b.date.localeCompare(a.date)
-      ),
-    }));
+    setState((prev) => {
+      const { weightKg } = created;
+      // El peso del perfil es el de la medición más reciente.
+      const isLatest = !prev.measurements.some((m) => m.weightKg !== null && m.date > created.date);
+      return {
+        ...prev,
+        measurements: [created, ...prev.measurements].sort((a, b) => b.date.localeCompare(a.date)),
+        profile:
+          weightKg !== null && weightKg >= 25 && weightKg <= 350 && isLatest && weightKg !== prev.profile.weightKg
+            ? { ...prev.profile, weightKg }
+            : prev.profile,
+      };
+    });
   }, []);
 
   const deleteMeasurement = useCallback((id: string) => {
     setState((prev) => ({
       ...prev,
       measurements: prev.measurements.filter((m) => m.id !== id),
+    }));
+  }, []);
+
+  /** Borra una foto sin tocar el resto de la medición; si no tenía nada más, se va entera. */
+  const deleteMeasurementPhoto = useCallback((measurementId: string, photoId: string) => {
+    setState((prev) => ({
+      ...prev,
+      measurements: prev.measurements.flatMap((m) => {
+        if (m.id !== measurementId) return [m];
+        const photos = (m.photos ?? []).filter((p) => p.id !== photoId);
+        const { id: _id, date: _date, conditions: _conditions, photos: _photos, ...data } = m;
+        const empty = Object.values(data).every((v) => v === null || v === undefined || v === '');
+        if (photos.length === 0 && empty) return [];
+        return [{ ...m, photos: photos.length > 0 ? photos : undefined }];
+      }),
     }));
   }, []);
 
@@ -699,7 +834,7 @@ export function useGymStore() {
 
   const importBackupJson = useCallback((jsonText: string): { ok: boolean; error?: string } => {
     try {
-      const normalized = normalizeState(JSON.parse(jsonText));
+      const normalized = parseState(JSON.parse(jsonText));
       if (!normalized) {
         return { ok: false, error: 'El archivo no tiene un formato válido de Gymcito.' };
       }
@@ -710,10 +845,17 @@ export function useGymStore() {
     }
   }, []);
 
-  /** Reemplaza todo el estado (por ejemplo, con el de la nube). Ignora datos con forma inválida. */
-  const replaceState = useCallback((next: AppState) => {
-    const normalized = normalizeState(next);
-    if (normalized) setState(normalized);
+  /**
+   * Reemplaza todo el estado por el de la nube y devuelve el que quedó puesto (null si no tiene
+   * forma válida). `basis` es el estado sobre el que se calculó: si justo entró un cambio
+   * después, se combina en vez de perderse.
+   */
+  const replaceState = useCallback((next: AppState, basis: AppState): AppState | null => {
+    const parsed = parseState(next);
+    if (!parsed) return null;
+    externalStates.add(parsed);
+    setState((prev) => (prev === basis ? parsed : mergeStates(prev, parsed)));
+    return parsed;
   }, []);
 
   const resetToSeed = useCallback(() => {
@@ -744,6 +886,7 @@ export function useGymStore() {
     discardActiveSession,
     updateLoggedSet,
     removeLoggedSet,
+    addSetToSession,
     addExercise,
     addDayToRoutine,
     renameRoutineDay,
@@ -755,6 +898,7 @@ export function useGymStore() {
     addRoutine,
     addMeasurement,
     deleteMeasurement,
+    deleteMeasurementPhoto,
     toggleProteinForDate,
     toggleCreatineForDate,
     updateSessionMeta,

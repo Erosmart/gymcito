@@ -71,6 +71,11 @@ check('sin dato nuevo pregunta', (await t.run({ exercise_name: a.name })).error 
 check('peso imposible', (await t.run({ exercise_name: a.name, weight_kg: 4000 })).error === 'weight_out_of_range');
 check('fecha sin sesión', (await t.run({ session_date: '2020-01-01', reps: 5 })).error === 'no_session_on_that_date');
 check('los errores no cambiaron nada', show(t.of('hoy', a.id)) === '10x30 8x30');
+const other = exercises.find((e) => e.id === 'curl-martillo')!;
+r = await t.run({ exercise_name: other.name, reps: 5 });
+check('un ejercicio parecido que no hizo no se corrige', r.error === 'exercise_not_logged', r);
+r = await t.run({ exercise_name: a.name, set_number: 1, weight_kg: '32,5 kg', reps: 0 });
+check('peso con unidad; repes 0 es "sin dato"', show(t.of('hoy', a.id)) === '10x32.5 8x30', r);
 t = make(false);
 r = await t.run({ exercise_name: b.name, weight_kg: 85 });
 check('sin sesión en curso usa la última que tenga ese ejercicio', show(t.of('vieja', b.id)) === '12x80 12x85', r);

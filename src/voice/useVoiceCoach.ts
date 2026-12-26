@@ -20,6 +20,7 @@ export type VoiceAvailability = 'checking' | 'ready' | 'signed_out' | 'no_backen
 export type VoiceErrorCode =
   | 'mic_denied'
   | 'no_mic'
+  | 'mic_busy'
   | 'offline'
   | 'signed_out'
   | 'no_backend'
@@ -28,6 +29,7 @@ export type VoiceErrorCode =
   | 'token_failed'
   | 'connection_failed'
   | 'dropped'
+  | 'ended'
   | 'send_failed';
 
 export interface TranscriptLine {
@@ -67,9 +69,18 @@ async function openMic(): Promise<MicResult> {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     return { ok: true, stream, at: performance.now() };
   } catch (err) {
-    const name = err instanceof DOMException ? err.name : '';
-    return { ok: false, error: name === 'NotFoundError' || name === 'OverconstrainedError' ? 'no_mic' : 'mic_denied' };
+    return { ok: false, error: micErrorCode(err) ?? 'mic_denied' };
   }
+}
+
+/** Qué pasó con el micrófono, o null si el error no es del micrófono. */
+function micErrorCode(err: unknown): VoiceErrorCode | null {
+  const name = err instanceof DOMException ? err.name : '';
+  if (name === 'NotAllowedError') return 'mic_denied';
+  if (name === 'NotFoundError' || name === 'OverconstrainedError') return 'no_mic';
+  // Lo tiene otra app (una llamada, por ejemplo): no es un problema de permisos.
+  if (name === 'NotReadableError') return 'mic_busy';
+  return null;
 }
 
 const stopStream = (stream: MediaStream | null | undefined) => stream?.getTracks().forEach((t) => t.stop());
@@ -91,7 +102,11 @@ export function useVoiceCoach(store: GymStore, language: AppLanguage, userName?:
   storeRef.current = store;
   const conversationRef = useRef<ActiveConversation | null>(null);
   const startingRef = useRef(false);
-  const endedByUserRef = useRef(false);
+  /**
+   * Número de intento. Parar, desmontar o volver a empezar lo cambia: lo que llegue tarde de un
+   * intento viejo no toca la pantalla ni deja el micrófono abierto.
+   */
+  const attemptRef = useRef(0);
   const memoryRef = useRef(createVoiceToolMemory());
   /** Textos escritos que el servidor puede devolver como transcripción: no duplicarlos. */
   const typedEchoRef = useRef<string[]>([]);
@@ -99,8 +114,13 @@ export function useVoiceCoach(store: GymStore, language: AppLanguage, userName?:
   const checkAvailability = useCallback(async (): Promise<VoiceAvailability> => {
     let next: VoiceAvailability;
     if (!BACKEND_ENABLED) next = 'no_backend';
-    else if (!(await readAccessToken())) next = 'signed_out';
-    else next = micSupported() ? 'ready' : 'unsupported';
+    else {
+      const { jwt, failed } = await readAccessToken();
+      // Sin señal no se sabe: queda disponible y al tocar avisa que falta conexión.
+      if (!jwt && !failed) next = 'signed_out';
+      else next = micSupported() ? 'ready' : 'unsupported';
+    }
+    if (next === 'signed_out') clearVoiceCredentials();
     setAvailability(next);
     return next;
   }, []);
@@ -109,7 +129,11 @@ export function useVoiceCoach(store: GymStore, language: AppLanguage, userName?:
     void checkAvailability();
     const onFocus = () => void checkAvailability();
     window.addEventListener('focus', onFocus);
-    return () => window.removeEventListener('focus', onFocus);
+    window.addEventListener('online', onFocus);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('online', onFocus);
+    };
   }, [checkAvailability]);
 
   const pushLine = useCallback((role: TranscriptLine['role'], text: string, typed = false) => {
@@ -123,7 +147,8 @@ export function useVoiceCoach(store: GymStore, language: AppLanguage, userName?:
   }, []);
 
   const stop = useCallback(async () => {
-    endedByUserRef.current = true;
+    attemptRef.current += 1;
+    startingRef.current = false;
     const conv = conversationRef.current;
     conversationRef.current = null;
     setStatus('idle');
@@ -142,7 +167,9 @@ export function useVoiceCoach(store: GymStore, language: AppLanguage, userName?:
     async (requested: CoachMode = 'voice') => {
       if (startingRef.current || conversationRef.current) return;
       startingRef.current = true;
-      endedByUserRef.current = false;
+      attemptRef.current += 1;
+      const attempt = attemptRef.current;
+      const cancelled = () => attemptRef.current !== attempt;
       typedEchoRef.current = [];
       // Respuesta inmediata: el botón pasa a "Conectando…" y el panel se abre en este mismo render.
       setError(null);
@@ -153,9 +180,24 @@ export function useVoiceCoach(store: GymStore, language: AppLanguage, userName?:
       const timer = createVoiceTimer(textOnly ? 'arranque texto' : 'arranque voz');
 
       let micStream: MediaStream | null = null;
-      const failWith = (code: VoiceErrorCode) => {
+      let micReleased = false;
+      const releaseMic = () => {
+        micReleased = true;
         stopStream(micStream);
         micStream = null;
+      };
+      // Si el permiso llega después de que otra cosa falló, se suelta en el momento.
+      const openOwnMic = async () => {
+        const mic = await openMic();
+        if (mic.ok) {
+          if (micReleased) stopStream(mic.stream);
+          else micStream = mic.stream;
+        }
+        return mic;
+      };
+      const failWith = (code: VoiceErrorCode) => {
+        releaseMic();
+        if (cancelled()) return;
         setError(code);
         setStatus('idle');
         setMode(null);
@@ -171,7 +213,7 @@ export function useVoiceCoach(store: GymStore, language: AppLanguage, userName?:
         // precargado; el micrófono no se pide en modo texto.
         let tokenCached = false;
         const [mic, token, sdk] = await Promise.all([
-          textOnly ? Promise.resolve(null) : timer.time('mic', openMic()),
+          textOnly ? Promise.resolve(null) : timer.time('mic', openOwnMic()),
           timer.time(
             'token',
             takeVoiceCredential(requested).then((r) => {
@@ -183,14 +225,8 @@ export function useVoiceCoach(store: GymStore, language: AppLanguage, userName?:
           timer.time('sdk', loadVoiceSdk()),
         ]);
 
-        if (mic && mic.ok) micStream = mic.stream;
-        if (endedByUserRef.current) {
-          // Tocó "parar" mientras conectaba.
-          stopStream(micStream);
-          setStatus('idle');
-          setMode(null);
-          return;
-        }
+        // Tocó "parar" o cambió de pantalla mientras conectaba.
+        if (cancelled()) return releaseMic();
         if (mic && !mic.ok) return failWith(mic.error); // el token queda sin usar: no se pierde nada
         if (!token.ok) {
           if (token.error === 'signed_out') {
@@ -236,11 +272,17 @@ export function useVoiceCoach(store: GymStore, language: AppLanguage, userName?:
             },
             ...(textOnly ? { conversation: { textOnly: true } } : {}),
           },
-          onConnect: () => setStatus('listening'),
+          onConversationCreated: (conv) => {
+            if (!cancelled()) conversationRef.current = conv;
+          },
+          onConnect: () => {
+            if (!cancelled()) setStatus('listening');
+          },
           onModeChange: ({ mode: m }) => {
-            if (conversationRef.current) setStatus(m === 'speaking' ? 'speaking' : 'listening');
+            if (!cancelled() && conversationRef.current) setStatus(m === 'speaking' ? 'speaking' : 'listening');
           },
           onMessage: ({ message, role }) => {
+            if (cancelled()) return;
             if (role === 'user') {
               // Si el servidor devuelve lo que escribimos como transcripción, ya está en pantalla.
               const idx = typedEchoRef.current.indexOf(message.trim());
@@ -248,6 +290,9 @@ export function useVoiceCoach(store: GymStore, language: AppLanguage, userName?:
                 typedEchoRef.current.splice(idx, 1);
                 return;
               }
+              memoryRef.current.userTurns += 1;
+            } else if (textOnly) {
+              setStatus('listening'); // ya contestó (ver sendText)
             }
             pushLine(role === 'user' ? 'user' : 'agent', message);
           },
@@ -256,36 +301,28 @@ export function useVoiceCoach(store: GymStore, language: AppLanguage, userName?:
           },
           onDisconnect: (details) => {
             voiceDebug(`desconectado: ${JSON.stringify(details).slice(0, 300)}`);
+            if (cancelled()) return; // la cerró el usuario: stop() ya dejó todo en su lugar
             conversationRef.current = null;
             setStatus('idle');
             setMode(null);
             setMicMutedState(false);
-            if (!endedByUserRef.current && details.reason === 'error') {
-              setError(navigator.onLine === false ? 'offline' : 'dropped');
-            }
+            // 'agent': la cerró el servidor (por tiempo o por silencio). Se avisa para que no le
+            // siga hablando a nadie.
+            if (details.reason === 'error') setError(navigator.onLine === false ? 'offline' : 'dropped');
+            else if (details.reason === 'agent') setError('ended');
           },
         });
         timer.mark('connect', connectStart, androidDelay ? `incluye ${androidDelay} ms de espera Android` : undefined);
         // El SDK ya abrió su propio micrófono: soltamos el nuestro (solo sirvió para el permiso y
         // para que Android pase a modo llamada mientras llegaba el token).
-        stopStream(micStream);
-        micStream = null;
-        conversationRef.current = conversation;
-        if (endedByUserRef.current) {
-          conversationRef.current = null;
-          await conversation.endSession();
-          setStatus('idle');
-          setMode(null);
-        }
+        releaseMic();
+        if (cancelled()) await conversation.endSession();
         timer.done();
       } catch (err) {
         console.warn('[voz] no se pudo conectar', err);
-        const name = err instanceof DOMException ? err.name : '';
-        failWith(
-          name === 'NotAllowedError' ? 'mic_denied' : navigator.onLine === false ? 'offline' : 'connection_failed'
-        );
+        failWith(micErrorCode(err) ?? (navigator.onLine === false ? 'offline' : 'connection_failed'));
       } finally {
-        startingRef.current = false;
+        if (!cancelled()) startingRef.current = false;
       }
     },
     [language, pushLine, userName]
@@ -304,6 +341,9 @@ export function useVoiceCoach(store: GymStore, language: AppLanguage, userName?:
         setError('send_failed');
         return false;
       }
+      memoryRef.current.userTurns += 1;
+      // En modo texto el SDK no avisa que el coach está pensando: se muestra hasta que contesta.
+      if (conv.type === 'text') setStatus('speaking');
       typedEchoRef.current.push(text);
       if (typedEchoRef.current.length > 5) typedEchoRef.current.shift();
       pushLine('user', text, true);
@@ -350,16 +390,19 @@ export function useVoiceCoach(store: GymStore, language: AppLanguage, userName?:
   useEffect(() => {
     const onOffline = () => {
       if (conversationRef.current) {
-        void stop().then(() => setError('offline'));
+        setError('offline');
+        void stop();
       }
     };
     window.addEventListener('offline', onOffline);
     return () => window.removeEventListener('offline', onOffline);
   }, [stop]);
 
-  // Al desmontar, cerrar la conversación (libera el micrófono).
+  // Al desmontar, cerrar la conversación (libera el micrófono), también si todavía conectaba.
   useEffect(
     () => () => {
+      attemptRef.current += 1;
+      startingRef.current = false;
       const conv = conversationRef.current;
       conversationRef.current = null;
       if (conv) void conv.endSession().catch(() => undefined);

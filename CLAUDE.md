@@ -17,8 +17,9 @@ proteína). Se presenta al hackathon "Amplify Your Ideas" de AWS (entrega: 15/1/
   `gymcito_theme` (`src/theme.ts`, aplicada antes del pintado en `index.html`); fondo en
   `src/components/Atmosphere.tsx`; kit en `src/components/kit/`.
 - Técnica de ejercicios: `src/exercise3d/` (figura 3D con three.js, una demo por ejercicio en
-  `demos.ts`) y textos en `src/data/technique.ts`, ambos con la clave de `exercises.json`. Si agregás
-  un ejercicio, agregá los dos. Cómo regenerar la figura y revisar poses: `scripts/exercise3d/README.md`.
+  `demos.ts`) y textos en `src/data/technique.ts` (español) y `technique.en.ts` (inglés), con la clave
+  de `exercises.json`. Si agregás un ejercicio, agregá los tres, sus nombres de búsqueda en
+  `src/data/exerciseSearch.ts` y, si usa indicaciones nuevas, `src/exercise3d/cues.en.ts`. Cómo regenerar la figura y revisar poses: `scripts/exercise3d/README.md`.
 - Despliegue: AWS Amplify Gen 3 (`amplify.jsonc`, CLI `aws amplifygen3`). Usá la skill `aws-amplify`
   de `.claude/skills/` para todo lo de Amplify; no mezcles comandos de Gen 2 (`npx ampx`).
 

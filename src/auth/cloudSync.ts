@@ -1,7 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AppState } from '../types/gym';
 import { backend } from './backend';
-import { mergeStates, NO_CHANGES, trackChanges, type LocalChanges } from './mergeState';
+import { isExternalState, parseState } from '../store/useGymStore';
+import {
+  combineChanges,
+  mergeStates,
+  NO_CHANGES,
+  trackChanges,
+  UNKNOWN_CHANGES,
+  type LocalChanges,
+} from './mergeState';
 
 /**
  * Sincronización con la tabla `user_state` (un documento jsonb por usuario, con seguridad
@@ -35,7 +43,12 @@ async function fetchCloudState(userId: string): Promise<StateRow | null> {
     .eq('owner_id', userId)
     .maybeSingle();
   if (error) throw error;
-  return (data as StateRow | null) ?? null;
+  const row = data as { state: unknown; revision: number } | null;
+  if (!row) return null;
+  // Con forma inválida no se usa ni se pisa: queda como error y lo de este dispositivo sigue acá.
+  const state = parseState(row.state);
+  if (!state) throw new Error('user_state con forma inválida');
+  return { state, revision: row.revision };
 }
 
 /**
@@ -71,33 +84,39 @@ async function pushCloudState(
   return { ok: false, remote };
 }
 
-function markPending(userId: string | null) {
-  try {
-    if (userId) localStorage.setItem(PENDING_KEY, userId);
-    else {
-      localStorage.removeItem(PENDING_KEY);
-      localStorage.removeItem(CHANGES_KEY);
-    }
-  } catch {
-    // ignore
-  }
+/**
+ * Lo pendiente de esta pestaña, además de anotarlo en localStorage: con el almacenamiento lleno
+ * o bloqueado la nube es la única copia, y otra pestaña puede borrar la marca al subir lo suyo.
+ */
+const NOTHING_PENDING = { userId: null as string | null, changes: null as LocalChanges | null };
+let pendingHere = NOTHING_PENDING;
+
+function markPending(userId: string, changes: LocalChanges) {
+  pendingHere = { userId, changes };
+  writeKey(PENDING_KEY, userId);
+  writeKey(CHANGES_KEY, JSON.stringify(changes));
 }
 
-function hasPending(userId: string): boolean {
-  try {
-    return localStorage.getItem(PENDING_KEY) === userId;
-  } catch {
-    return false;
-  }
+function clearPending() {
+  pendingHere = NOTHING_PENDING;
+  writeKey(PENDING_KEY, null);
+  writeKey(CHANGES_KEY, null);
 }
+
+const hasPending = (userId: string): boolean =>
+  pendingHere.userId === userId || readKey(PENDING_KEY) === userId;
 
 function readChanges(): LocalChanges {
+  let stored: LocalChanges | null = null;
   try {
-    const raw = JSON.parse(localStorage.getItem(CHANGES_KEY) ?? 'null') as LocalChanges | null;
-    return raw && Array.isArray(raw.deleted) ? raw : NO_CHANGES;
+    const raw = JSON.parse(readKey(CHANGES_KEY) ?? 'null') as LocalChanges | null;
+    if (raw && Array.isArray(raw.deleted)) stored = raw;
   } catch {
-    return NO_CHANGES;
+    // ilegible: como si no estuviera
   }
+  const here = pendingHere.changes;
+  if (stored && here) return combineChanges(stored, here);
+  return stored ?? here ?? UNKNOWN_CHANGES;
 }
 
 /** De quién son los datos guardados en este navegador (para abrir la app sin esperar a la red). */
@@ -128,14 +147,14 @@ export const keepGuestDataOnSignIn = () => writeKey(GUEST_MERGE_KEY, '1');
 /** Al cerrar sesión: los datos del navegador dejan de ser de esa cuenta. */
 export function forgetLocalOwner() {
   writeKey(OWNER_KEY, null);
-  markPending(null);
+  clearPending();
 }
 
 export function useCloudSync(options: {
   userId: string | null;
   state: AppState;
-  /** Reemplaza el estado local por el de la nube (ya validado por el store). */
-  replaceState: (state: AppState) => void;
+  /** Reemplaza el estado local (calculado sobre `basis`) y devuelve el que quedó puesto. */
+  replaceState: (state: AppState, basis: AppState) => AppState | null;
   /** Vuelve al estado de fábrica. */
   clearState: () => void;
 }) {
@@ -148,12 +167,19 @@ export function useCloudSync(options: {
   const [attempt, setAttempt] = useState(0);
   const localIsMine = useMemo(() => userId !== null && readKey(OWNER_KEY) === userId, [userId]);
   const revisionRef = useRef(0);
-  const skipNextSave = useRef(false);
   const stateRef = useRef(state);
   stateRef.current = state;
   const userIdRef = useRef(userId);
   userIdRef.current = userId;
   const baselineRef = useRef(state);
+  /** Último estado cuyos cambios ya se anotaron (efecto 2). */
+  const seenRef = useRef(state);
+
+  /** Lo pendiente hasta `current`, aunque el efecto que lo anota todavía no haya corrido. */
+  const changesUpTo = (current: AppState): LocalChanges =>
+    current === seenRef.current || isExternalState(current)
+      ? readChanges()
+      : trackChanges(readChanges(), seenRef.current, current);
 
   /** Sube el estado actual; ante un conflicto lo combina con el de la nube y reintenta. */
   const saveOnceRef = useRef<() => Promise<void>>(async () => undefined);
@@ -167,7 +193,7 @@ export function useCloudSync(options: {
     // Conflicto: la nube cambió desde otro lado. Se combinan los dos estados y se reintenta,
     // así no se pierden ni las series de este dispositivo ni lo que se cargó en otro.
     for (let i = 0; !result.ok && i < 3; i++) {
-      toSave = mergeStates(toSave, result.remote.state, readChanges());
+      toSave = mergeStates(toSave, result.remote.state, changesUpTo(start));
       merged = true;
       revisionRef.current = result.remote.revision;
       result = await pushCloudState(userId, toSave, revisionRef.current);
@@ -178,12 +204,10 @@ export function useCloudSync(options: {
     writeKey(OWNER_KEY, userId);
     const latest = stateRef.current;
     // Si se cargó algo mientras subía, sigue pendiente hasta el próximo guardado.
-    if (latest === start) markPending(null);
+    if (latest === start) clearPending();
     if (merged) {
-      const next = latest === start ? toSave : mergeStates(latest, toSave, readChanges());
-      skipNextSave.current = next === toSave;
-      stateRef.current = next;
-      replaceState(next);
+      const next = latest === start ? toSave : mergeStates(latest, toSave, changesUpTo(latest));
+      stateRef.current = replaceState(next, latest) ?? latest;
     }
     setStatus('saved');
   };
@@ -212,6 +236,7 @@ export function useCloudSync(options: {
   useEffect(() => {
     setLoaded(false);
     if (!userId) {
+      pendingHere = NOTHING_PENDING;
       setReady(false);
       setStatus('idle');
       return;
@@ -228,29 +253,27 @@ export function useCloudSync(options: {
         const owner = readKey(OWNER_KEY);
         const foreign = owner !== null && owner !== userId;
         if (foreign) forgetLocalOwner();
-        const dirty =
-          !foreign &&
-          (hasPending(userId) ||
-            readKey(GUEST_MERGE_KEY) === '1' ||
-            stateRef.current !== baselineRef.current);
+        const guestData = readKey(GUEST_MERGE_KEY) === '1';
+        const pending = hasPending(userId);
+        const local = stateRef.current;
+        const dirty = !foreign && (pending || guestData || local !== baselineRef.current);
         if (row && !dirty) {
           revisionRef.current = row.revision;
-          skipNextSave.current = true;
-          stateRef.current = row.state;
-          replaceState(row.state);
+          stateRef.current = replaceState(row.state, local) ?? local;
         } else if (row) {
           // Cambios que todavía no subieron (sin señal o sin cuenta): se combinan con la nube.
-          const next = mergeStates(stateRef.current, row.state, readChanges());
+          // Lo cargado sin cuenta no quedó anotado: ahí gana siempre el dispositivo.
+          const known = changesUpTo(local);
+          const changes = pending && !guestData ? known : { ...known, edited: undefined };
+          const next = mergeStates(local, row.state, changes);
           revisionRef.current = row.revision;
-          stateRef.current = next;
-          skipNextSave.current = true;
-          replaceState(next);
-          markPending(userId);
+          markPending(userId, changes);
+          stateRef.current = replaceState(next, local) ?? local;
           await save();
         } else if (foreign) {
           revisionRef.current = 0;
           clearState();
-          markPending(userId); // se sube con el guardado de siempre, ya con el estado limpio
+          markPending(userId, UNKNOWN_CHANGES); // se sube con el guardado de siempre, ya con el estado limpio
         } else {
           // Cuenta nueva: se sube lo que haya en este dispositivo.
           revisionRef.current = 0;
@@ -263,7 +286,6 @@ export function useCloudSync(options: {
         setLoaded(true);
       } catch {
         if (cancelled) return;
-        skipNextSave.current = false;
         setStatus(navigator.onLine ? 'error' : 'offline');
         retryTimer = window.setTimeout(() => setAttempt((a) => a + 1), RETRY_MS);
       } finally {
@@ -277,25 +299,16 @@ export function useCloudSync(options: {
   }, [userId, replaceState, clearState, save, attempt]);
 
   // 2) Guardado con debounce en cada cambio.
-  const seenRef = useRef(state);
   useEffect(() => {
     const seen = seenRef.current;
     seenRef.current = state;
     if (!userId) return;
-    if (state !== seen) {
-      if (skipNextSave.current) {
-        // Este cambio vino de la nube: no hay nada para subir.
-        skipNextSave.current = false;
-        return;
-      }
-      const changes = trackChanges(readChanges(), seen, state);
-      if (changes.profile || changes.routines || changes.deleted.length) {
-        writeKey(CHANGES_KEY, JSON.stringify(changes));
-      }
-      markPending(userId);
+    // Lo que vino de la nube o de otra pestaña no se anota: ya está subido o lo sube la otra.
+    if (state !== seen && !isExternalState(state)) {
+      markPending(userId, trackChanges(hasPending(userId) ? readChanges() : NO_CHANGES, seen, state));
     }
     // Sin haber leído la nube el cambio queda anotado y se combina al leerla.
-    if (!loaded || !hasPending(userId)) return;
+    if (!loaded || pendingHere.userId !== userId) return;
     const timer = window.setTimeout(() => {
       save().catch(() => setStatus(navigator.onLine ? 'error' : 'offline'));
     }, SAVE_DELAY_MS);
@@ -318,9 +331,7 @@ export function useCloudSync(options: {
         const untouched = stateRef.current === before && !hasPending(userId) && !inFlight.current;
         if (row && untouched && userIdRef.current === userId && row.revision > revisionRef.current) {
           revisionRef.current = row.revision;
-          skipNextSave.current = true;
-          stateRef.current = row.state;
-          replaceState(row.state);
+          stateRef.current = replaceState(row.state, before) ?? before;
         }
       } catch {
         // Sin red: se prueba la próxima vez.

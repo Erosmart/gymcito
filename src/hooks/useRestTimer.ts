@@ -94,6 +94,8 @@ const start = (seconds: number) => {
   run(sec, sec);
 };
 const adjust = (deltaSec: number) => {
+  // Con el descanso ya cumplido no hay nada que restar.
+  if (deltaSec < 0 && state.status !== 'running') return;
   unlockAudio();
   const next = Math.max(5, state.remainingSec + deltaSec);
   run(next, Math.max(state.totalSec, next));

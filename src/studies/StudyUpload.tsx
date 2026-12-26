@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { FileUp, Loader2, Plus, X } from 'lucide-react';
 import type { AppLanguage } from '../types/gym';
+import { getTodayISO } from '../utils/calculations';
 import { STUDY_COPY } from './copy';
 import { parseStudyFile, type StudyErrorCode, type StudyResult } from './studyApi';
 
@@ -64,7 +65,9 @@ export function StudyUpload({ language, available, guest, onSave, onCancel }: St
   const c = STUDY_COPY[language];
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [phase, setPhase] = useState<'idle' | 'loading' | 'review'>('idle');
-  const [error, setError] = useState<StudyErrorCode | 'empty' | 'invalid' | null>(null);
+  const [error, setError] = useState<
+    StudyErrorCode | 'empty' | 'invalid' | 'range' | 'date' | null
+  >(null);
   const [draft, setDraft] = useState<Draft | null>(null);
 
   if (!available) {
@@ -125,6 +128,22 @@ export function StudyUpload({ language, available, guest, onSave, onCancel }: St
       return;
     }
     const [weightKg, heightCm, bodyFatPct, muscleMassKg] = nums as (number | undefined)[];
+    // Un punto mal leído (6,35 o 635 kg) arruina el gráfico y las comparaciones.
+    const outside = (n: number | undefined, min: number, max: number) =>
+      n !== undefined && (n < min || n > max);
+    if (
+      outside(weightKg, 30, 250) ||
+      outside(heightCm, 120, 230) ||
+      outside(bodyFatPct, 1, 75) ||
+      outside(muscleMassKg, 5, 150)
+    ) {
+      setError('range');
+      return;
+    }
+    if (draft.date > getTodayISO()) {
+      setError('date');
+      return;
+    }
     const study: StudyResult = {
       confidence: draft.confidence,
       date: /^\d{4}-\d{2}-\d{2}$/.test(draft.date) ? draft.date : undefined,
@@ -147,7 +166,11 @@ export function StudyUpload({ language, available, guest, onSave, onCancel }: St
   };
 
   const errorText =
-    error === 'empty' ? c.empty : error === 'invalid' ? c.invalid : error ? c.errors[error] : null;
+    error === 'empty' || error === 'invalid' || error === 'range' || error === 'date'
+      ? { empty: c.empty, invalid: c.invalid, range: c.range, date: c.futureDate }[error]
+      : error
+        ? c.errors[error]
+        : null;
 
   if (phase === 'review' && draft) {
     const set = (patch: Partial<Draft>) => {
@@ -197,7 +220,8 @@ export function StudyUpload({ language, available, guest, onSave, onCancel }: St
             <button
               type="button"
               className="btn btn-sm btn-glass"
-              aria-label={c.remove}
+              style={{ minHeight: 44 }}
+              aria-label={`${c.remove} ${row.name}`.trim()}
               onClick={() => set({ [kind]: draft[kind].filter((_, j) => j !== i) })}
             >
               <X size={15} />
@@ -227,7 +251,7 @@ export function StudyUpload({ language, available, guest, onSave, onCancel }: St
         </div>
         <label className="study-field">
           <span>{c.date}</span>
-          <input className="input" type="date" value={draft.date} onChange={(e) => set({ date: e.target.value })} />
+          <input className="input" type="date" max={getTodayISO()} value={draft.date} onChange={(e) => set({ date: e.target.value })} />
         </label>
         <div className="grid-2">
           {numberField(c.weight, 'weightKg')}

@@ -29,6 +29,8 @@ export const STUDY_COPY = {
     empty: 'No encontramos valores en el archivo. Probá con otra foto o cargá los datos a mano.',
     saved: 'Listo: guardado en Cuerpo.',
     invalid: 'Revisá los números: solo dígitos, con punto o coma para decimales.',
+    range: 'Hay un valor que no parece real. Van en kg y cm: peso 30 a 250, talla 120 a 230, grasa 1 a 75 %, músculo 5 a 150.',
+    futureDate: 'La fecha del estudio no puede ser futura.',
     errors: {
       too_large: 'El archivo pesa más de 8 MB. Probá con una foto o un PDF más liviano.',
       unsupported: 'Ese tipo de archivo no se puede leer. Usá un PDF o una foto (JPG o PNG).',
@@ -74,6 +76,8 @@ export const STUDY_COPY = {
     empty: 'We found no values in the file. Try another photo or type the data.',
     saved: 'Done: saved in Body.',
     invalid: 'Check the numbers: digits only, with a dot or comma for decimals.',
+    range: "One value doesn't look right. Use kg and cm: weight 30 to 250, height 120 to 230, body fat 1 to 75%, muscle 5 to 150.",
+    futureDate: "The report date can't be in the future.",
     errors: {
       too_large: 'The file is over 8 MB. Try a smaller photo or PDF.',
       unsupported: "That file type can't be read. Use a PDF or a photo (JPG or PNG).",

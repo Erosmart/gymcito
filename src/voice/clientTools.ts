@@ -20,11 +20,24 @@ import {
   getExerciseRatingInSession,
   getLastExercisePerformance,
   getTodayISO,
+  sessionEnd,
   uid,
 } from '../utils/calculations';
-import { nextStep, pickDayForToday } from './coachContext';
-import { compactSets, exerciseHistory, progressSummary, recentSessions, when } from './historyTools';
-import { matchExercise } from './matchExercise';
+import { lastDoneAt, nextStep, pickDayForToday } from './coachContext';
+import {
+  compactSets,
+  exerciseHistory,
+  matchesDay,
+  progressSummary,
+  recentSessions,
+  when,
+} from './historyTools';
+import { matchExercise, normalizeText } from './matchExercise';
+
+/** Margen en el que el store puede no mostrar todavía lo que acaba de guardar la voz. */
+const STORE_LAG_MS = 3000;
+/** Un log_sets idéntico en este lapso, sin que el usuario haya dicho nada nuevo, es una repetición. */
+const REPEAT_MS = 20_000;
 
 /**
  * El store se actualiza con setState: entre dos herramientas seguidas puede que React todavía no
@@ -32,15 +45,29 @@ import { matchExercise } from './matchExercise';
  */
 export interface VoiceToolMemory {
   sessionId: string | null;
-  /** exerciseId → bloque que la voz creó o usó por última vez. */
-  blocks: Map<string, { sessionId: string; blockId: string; setsCount: number }>;
+  /** Cuándo la voz creó esa sesión (ms). */
+  sessionAt: number;
+  /** exerciseId → bloque que la voz creó o usó por última vez, y cuándo (ms). */
+  blocks: Map<string, { sessionId: string; blockId: string; setsCount: number; at: number }>;
   lastBlock: { sessionId: string; blockId: string; exerciseId: string } | null;
   /** Bloques creados por la voz que el store todavía puede no mostrar. */
   createdBlocks: Map<string, SessionBlock>;
+  /** Mensajes del usuario en la charla (los cuenta useVoiceCoach). */
+  userTurns: number;
+  /** Último log_sets, para no guardar dos veces si el modelo repite la llamada. */
+  lastLog: { key: string; at: number; userTurns: number; warned: boolean } | null;
 }
 
 export function createVoiceToolMemory(): VoiceToolMemory {
-  return { sessionId: null, blocks: new Map(), lastBlock: null, createdBlocks: new Map() };
+  return {
+    sessionId: null,
+    sessionAt: 0,
+    blocks: new Map(),
+    lastBlock: null,
+    createdBlocks: new Map(),
+    userTurns: 0,
+    lastLog: null,
+  };
 }
 
 export type ClientToolHandler = (params: Record<string, unknown>) => Promise<string>;
@@ -49,14 +76,19 @@ const ok = (data: Record<string, unknown>) => JSON.stringify({ ok: true, ...data
 const fail = (error: string, data: Record<string, unknown> = {}) =>
   JSON.stringify({ ok: false, error, ...data });
 
+/** Número, o texto como "40", "40,5" o "40 kg". Con otra unidad (libras) no se adivina: null. */
 function num(value: unknown): number | null {
   if (typeof value === 'number' && Number.isFinite(value)) return value;
-  if (typeof value === 'string' && value.trim() !== '') {
-    const parsed = Number(value.replace(',', '.'));
-    return Number.isFinite(parsed) ? parsed : null;
+  if (typeof value === 'string') {
+    const match =
+      /^(-?\d+(?:[.,]\d+)?)\s*(?:kgs?|kilos?|reps?|repes|repeticiones|s|segs?|segundos?)?\.?$/i.exec(value.trim());
+    return match ? Number(match[1].replace(',', '.')) : null;
   }
   return null;
 }
+
+/** El modelo a veces manda 0 en lo que no sabe: en repes, segundos o esfuerzo, 0 es "sin dato". */
+const orNull = (value: number | null) => (value === 0 ? null : value);
 
 function bool(value: unknown): boolean | null {
   if (value === true || value === 'true') return true;
@@ -111,8 +143,12 @@ export function createClientTools(
   const currentSessionId = (): string | null => {
     const session = currentSession();
     if (session) return session.id;
-    // Recién creada: el store todavía no la muestra.
-    if (memory.sessionId && !state().sessions.some((s) => s.id === memory.sessionId)) {
+    // Recién creada: el store todavía no la muestra. Si pasó más tiempo, la descartaron a mano.
+    if (
+      memory.sessionId &&
+      Date.now() - memory.sessionAt < STORE_LAG_MS &&
+      !state().sessions.some((s) => s.id === memory.sessionId)
+    ) {
       return memory.sessionId;
     }
     return null;
@@ -125,6 +161,23 @@ export function createClientTools(
 
   /** Día que toca: el de la sesión en curso, o el siguiente al último entrenado de la rutina. */
   const dayForToday = (): RoutineDay | undefined => pickDayForToday(state(), currentSession());
+
+  /** Día de la rutina que nombró ("Superior B", "piernas"). Si hay varios, el que hace más que no hace. */
+  const findDay = (dayName: string): RoutineDay | undefined => {
+    const days = activeRoutine()?.days ?? [];
+    const q = normalizeText(dayName);
+    const exact = days.find((d) => normalizeText(d.name) === q);
+    if (exact) return exact;
+    const options = days.filter((d) =>
+      matchesDay({ routineDayName: d.name, splitGroup: d.splitGroup }, dayName)
+    );
+    const due = dayForToday();
+    if (due && options.some((d) => d.id === due.id)) return due;
+    const finished = state()
+      .sessions.filter((s) => s.endTime)
+      .sort((a, b) => b.startTime.localeCompare(a.startTime));
+    return options.sort((a, b) => lastDoneAt(a, finished).localeCompare(lastDoneAt(b, finished)))[0];
+  };
 
   const startSessionInternal = (
     dayName: string,
@@ -139,12 +192,7 @@ export function createClientTools(
     const routine = activeRoutine();
     const wantsFree = /libre|free/i.test(dayName);
     let day: RoutineDay | undefined;
-    if (!wantsFree && dayName && routine) {
-      const q = dayName.toLowerCase();
-      day =
-        routine.days.find((d) => d.name.toLowerCase() === q) ??
-        routine.days.find((d) => d.name.toLowerCase().includes(q) || q.includes(d.name.toLowerCase()));
-    }
+    if (!wantsFree && dayName) day = findDay(dayName);
     if (!wantsFree && !day) day = dayForToday();
 
     const name = day?.name ?? (language === 'es' ? 'Sesión libre' : 'Free session');
@@ -161,6 +209,7 @@ export function createClientTools(
           : { text: `Starting ${name}.`, detail: 'Session started by voice.' },
     });
     memory.sessionId = sessionId;
+    memory.sessionAt = Date.now();
     memory.blocks.clear();
     memory.createdBlocks.clear();
     memory.lastBlock = null;
@@ -174,15 +223,51 @@ export function createClientTools(
     return result;
   };
 
+  /**
+   * Ejercicio que nombró, entre los que ya hizo: "el remo" es el remo que cargó. Si nombró otro del
+   * catálogo que no hizo, no se toma uno parecido.
+   */
+  const matchDone = (
+    name: string,
+    doneIds: Set<string>
+  ): { exercise: Exercise | undefined; candidates: Exercise[] } => {
+    const match = matchExercise(name, state().exercises, [...doneIds]);
+    if (match.exercise) {
+      return { exercise: doneIds.has(match.exercise.id) ? match.exercise : undefined, candidates: [] };
+    }
+    return { exercise: undefined, candidates: match.candidates.filter((e) => doneIds.has(e.id)) };
+  };
+
+  /** Bloque que tiene la serie cargada más recientemente. */
+  const newestBlock = (session: Session | undefined): SessionBlock | undefined => {
+    let newest: SessionBlock | undefined;
+    let newestAt = '';
+    for (const b of session?.blocks ?? []) {
+      if (b.sets.length === 0) continue;
+      const at = b.sets[b.sets.length - 1].timestamp ?? '';
+      if (!newest || at >= newestAt) {
+        newest = b;
+        newestAt = at;
+      }
+    }
+    return newest;
+  };
+
   /** Bloque del ejercicio en la sesión: el que recordamos, o el último del store. */
   const findBlock = (
     sessionId: string,
     exerciseId: string | null
   ): { blockId: string; exerciseId: string; block?: SessionBlock } | null => {
     const session = state().sessions.find((s) => s.id === sessionId);
+    const justUsed = (id: string) => {
+      const remembered = memory.blocks.get(id);
+      return remembered?.sessionId === sessionId && Date.now() - remembered.at < STORE_LAG_MS
+        ? remembered
+        : undefined;
+    };
     if (exerciseId) {
-      const remembered = memory.blocks.get(exerciseId);
-      if (remembered && remembered.sessionId === sessionId) {
+      const remembered = justUsed(exerciseId);
+      if (remembered) {
         const block = session?.blocks.find((b) => b.id === remembered.blockId);
         return { blockId: remembered.blockId, exerciseId, block };
       }
@@ -191,11 +276,12 @@ export function createClientTools(
         .find((b) => b.exerciseIds.includes(exerciseId) && b.sets.length > 0);
       return block ? { blockId: block.id, exerciseId, block } : null;
     }
-    if (memory.lastBlock && memory.lastBlock.sessionId === sessionId) {
+    if (memory.lastBlock?.sessionId === sessionId && justUsed(memory.lastBlock.exerciseId)) {
       const block = session?.blocks.find((b) => b.id === memory.lastBlock?.blockId);
       return { blockId: memory.lastBlock.blockId, exerciseId: memory.lastBlock.exerciseId, block };
     }
-    const block = [...(session?.blocks ?? [])].reverse().find((b) => b.sets.length > 0);
+    // Lo último pudo cargarse a mano: cuenta la serie más reciente, no la última que guardó la voz.
+    const block = newestBlock(session);
     return block ? { blockId: block.id, exerciseId: block.exerciseIds[0], block } : null;
   };
 
@@ -298,7 +384,19 @@ export function createClientTools(
     const ateBefore = bool(params.ate_before);
     const wheyBefore = bool(params.whey_before);
     const creatine = bool(params.took_creatine);
-    const result = startSessionInternal(text(params.day_name), { ateBefore, wheyBefore });
+    let dayName = text(params.day_name);
+    if (dayName && !currentSessionId() && !/libre|free/i.test(dayName) && !findDay(dayName)) {
+      // "El que toca" vale como no decir nada; un día que no existe se pregunta, no se adivina.
+      if (/\b(hoy|toca|sigue|siguiente|proximo|today|next)\b/.test(normalizeText(dayName))) dayName = '';
+      else {
+        return fail('day_not_found', {
+          routine_days: activeRoutine()?.days.map((d) => d.name) ?? [],
+          day_for_today: dayForToday()?.name ?? null,
+          hint: 'No se empezó nada. Preguntale cuál de estos días quiere, o "libre" para una sesión fuera de la rutina.',
+        });
+      }
+    }
+    const result = startSessionInternal(dayName, { ateBefore, wheyBefore });
     if (creatine !== null) getStore().toggleCreatineForDate(getTodayISO(), creatine);
     if (!result.created && (ateBefore !== null || wheyBefore !== null)) {
       const session = currentSession();
@@ -321,7 +419,9 @@ export function createClientTools(
     if (!name) return fail('missing_exercise_name');
     const rawSets = Array.isArray(params.sets) ? params.sets : [];
     if (rawSets.length === 0) return fail('missing_sets', { hint: 'Preguntá cuántas series hizo.' });
-    if (rawSets.length > 12) return fail('too_many_sets');
+    if (rawSets.length > 12) {
+      return fail('too_many_sets', { hint: 'No se guardó nada: son 12 series como máximo. Confirmá cuántas hizo.' });
+    }
 
     const match = resolveExercise(name);
     if (match.status !== 'match' || !match.exercise) {
@@ -343,12 +443,13 @@ export function createClientTools(
       let weight = num(r.weight_kg);
       let reps = num(r.reps);
       let duration = num(r.duration_sec);
-      if (weight !== null && (weight < 0 || weight > 600)) return fail('weight_out_of_range');
-      if (reps !== null && (reps < 0 || reps > 200)) return fail('reps_out_of_range');
-      if (duration !== null && (duration < 0 || duration > 3600)) return fail('duration_out_of_range');
+      const doubt = { hint: 'No se guardó nada. Repetile el número que entendiste y preguntá si está bien.' };
+      if (weight !== null && (weight < 0 || weight > 600)) return fail('weight_out_of_range', doubt);
+      if (reps !== null && (reps < 0 || reps > 200)) return fail('reps_out_of_range', doubt);
+      if (duration !== null && (duration < 0 || duration > 3600)) return fail('duration_out_of_range', doubt);
       if (weight !== null) weight = Math.round(weight * 4) / 4;
-      if (reps !== null) reps = Math.round(reps);
-      if (duration !== null) duration = Math.round(duration);
+      if (reps !== null) reps = orNull(Math.round(reps));
+      if (duration !== null) duration = orNull(Math.round(duration));
       if (isTime) {
         if (duration === null && reps !== null) duration = reps; // "30 de plancha" → segundos
         reps = null;
@@ -380,8 +481,28 @@ export function createClientTools(
       });
     }
 
+    // El modelo a veces repite la llamada: la segunda igual se frena y se le avisa. Si insiste, eran
+    // más series de verdad.
+    const key = `${exercise.id}|${sets.map((s) => `${s.weightKg}/${s.reps}/${s.durationSec}`).join(',')}`;
+    const last = memory.lastLog;
+    const repeated =
+      last !== null &&
+      last.key === key &&
+      last.userTurns === memory.userTurns &&
+      Date.now() - last.at < REPEAT_MS;
+    if (last && repeated && !last.warned) {
+      memory.lastLog = { ...last, warned: true };
+      return ok({
+        already_saved: true,
+        exercise: exercise.name,
+        summary: formatSets(sets, exercise),
+        hint: 'Esto ya estaba guardado de recién y no se duplicó. Solo si hizo más series iguales, volvé a llamar.',
+      });
+    }
+
     const store = getStore();
     const { sessionId, created } = startSessionInternal('');
+    memory.lastLog = { key, at: Date.now(), userTurns: memory.userTurns, warned: repeated };
 
     // Si el último bloque de la sesión es de este mismo ejercicio, sumamos ahí; si no, bloque nuevo.
     const session = state().sessions.find((s) => s.id === sessionId);
@@ -392,10 +513,14 @@ export function createClientTools(
     let already = 0;
     // Un bloque recordado que ya no está en la sesión (se borró a mano) no recibe series nuevas.
     const pendingBlock = remembered && memory.createdBlocks.get(remembered.blockId);
+    const rememberedInStore = remembered && storeBlocks.find((b) => b.id === remembered.blockId);
     const stillThere =
       remembered &&
-      (storeBlocks.some((b) => b.id === remembered.blockId) ||
-        (pendingBlock && Date.now() - new Date(pendingBlock.startedAt).getTime() < 3000));
+      (rememberedInStore ||
+        (pendingBlock && Date.now() - new Date(pendingBlock.startedAt).getTime() < STORE_LAG_MS));
+    const voiceJustWrote =
+      memory.lastBlock !== null &&
+      Date.now() - (memory.blocks.get(memory.lastBlock.exerciseId)?.at ?? 0) < STORE_LAG_MS;
     if (
       remembered &&
       stillThere &&
@@ -403,13 +528,17 @@ export function createClientTools(
       memory.lastBlock?.blockId === remembered.blockId
     ) {
       blockId = remembered.blockId;
-      already = remembered.setsCount;
+      // Entre medio pudo agregar o borrar series a mano: manda lo que muestra la app.
+      already =
+        rememberedInStore && Date.now() - remembered.at >= STORE_LAG_MS
+          ? rememberedInStore.sets.length
+          : remembered.setsCount;
     } else if (
       lastStoreBlock &&
       lastStoreBlock.mode === 'individual' &&
       lastStoreBlock.exerciseIds.length === 1 &&
       lastStoreBlock.exerciseIds[0] === exercise.id &&
-      (!memory.lastBlock || memory.lastBlock.blockId === lastStoreBlock.id)
+      (!voiceJustWrote || memory.lastBlock?.blockId === lastStoreBlock.id)
     ) {
       blockId = lastStoreBlock.id;
       already = lastStoreBlock.sets.length;
@@ -434,7 +563,7 @@ export function createClientTools(
       set.setNumber = already + i + 1;
       store.appendSetToBlock(sessionId, blockId, set, i === sets.length - 1);
     });
-    memory.blocks.set(exercise.id, { sessionId, blockId, setsCount: already + sets.length });
+    memory.blocks.set(exercise.id, { sessionId, blockId, setsCount: already + sets.length, at: Date.now() });
     memory.lastBlock = { sessionId, blockId, exerciseId: exercise.id };
 
     const summary = formatSets(sets, exercise);
@@ -446,18 +575,27 @@ export function createClientTools(
       badgeTone: missing.size > 0 ? 'warning' : 'info',
     });
 
+    const planned = dayForToday()?.exercises.find((p) => p.exerciseId === exercise.id)?.sets;
+    const doneSets =
+      already +
+      sets.length +
+      storeBlocks
+        .filter((b) => b.id !== blockId)
+        .reduce((n, b) => n + b.sets.filter((st) => st.exerciseId === exercise.id).length, 0);
+
     return ok({
       saved: true,
       session_started_now: created,
       exercise: exercise.name,
       sets_saved: sets.length,
       total_sets_in_block: already + sets.length,
+      sets_left_in_plan: planned === undefined ? null : Math.max(0, planned - doneSets),
       summary,
       missing_fields: [...missing],
       hint:
         missing.size > 0
           ? 'Se guardó marcado "a confirmar". Preguntá el dato que falta y, si lo dice, completalo con edit_set.'
-          : 'Confirmá en una frase y preguntá cómo lo sintió (1 a 10) y si le gustó.',
+          : 'Confirmá en una frase. Si le quedan series (sets_left_in_plan), decí cuántas; si no, preguntá el esfuerzo (1 a 10) y si le gustó.',
     });
   };
 
@@ -468,20 +606,32 @@ export function createClientTools(
     let exerciseId: string | null = null;
     const name = text(params.exercise_name);
     if (name) {
-      const match = resolveExercise(name);
-      if (match.status !== 'match' || !match.exercise) {
-        return fail('ambiguous_exercise', { candidates: match.candidates.map((e) => e.name) });
+      const doneIds = new Set(
+        (state().sessions.find((s) => s.id === sessionId)?.blocks ?? []).flatMap((b) =>
+          b.sets.map((st) => st.exerciseId)
+        )
+      );
+      memory.blocks.forEach((b, id) => {
+        if (b.sessionId === sessionId && Date.now() - b.at < STORE_LAG_MS) doneIds.add(id);
+      });
+      const match = matchDone(name, doneIds);
+      if (!match.exercise) {
+        return fail(match.candidates.length > 0 ? 'ambiguous_exercise' : 'exercise_not_logged_yet', {
+          candidates: match.candidates.map((e) => e.name),
+          logged: state().exercises.filter((e) => doneIds.has(e.id)).map((e) => e.name),
+        });
       }
       exerciseId = match.exercise.id;
     }
     const target = findBlock(sessionId, exerciseId);
     if (!target) return fail('exercise_not_logged_yet', { hint: 'Primero hay que cargar las series.' });
 
-    const effortRaw = num(params.effort);
+    const effortRaw = orNull(num(params.effort));
     const effort = effortRaw === null ? null : Math.min(10, Math.max(1, Math.round(effortRaw)));
     const enjoymentMap: Record<string, Enjoyment> = {
       yes: 'liked',
       si: 'liked',
+      sí: 'liked',
       meh: 'neutral',
       neutral: 'neutral',
       no: 'disliked',
@@ -505,8 +655,9 @@ export function createClientTools(
     const sessionId = currentSessionId();
     if (!sessionId) return fail('no_active_session');
     const session = state().sessions.find((s) => s.id === sessionId);
-    const block = [...(session?.blocks ?? [])].reverse().find((b) => b.sets.length > 0);
+    const block = newestBlock(session);
     if (!block) return fail('nothing_to_undo');
+    memory.lastLog = null;
     const set = block.sets[block.sets.length - 1];
     const ex = exerciseById(set.exerciseId);
     const store = getStore();
@@ -550,9 +701,9 @@ export function createClientTools(
     if (name) {
       const doneIds = new Set(candidates.flatMap((x) => setsIn(x).map((st) => st.exerciseId)));
       const done = s.exercises.filter((e) => doneIds.has(e.id));
-      const match = matchExercise(name, done, []);
-      if (match.status !== 'match' || !match.exercise) {
-        return fail(match.status === 'ambiguous' ? 'ambiguous_exercise' : 'exercise_not_logged', {
+      const match = matchDone(name, doneIds);
+      if (!match.exercise) {
+        return fail(match.candidates.length > 0 ? 'ambiguous_exercise' : 'exercise_not_logged', {
           candidates: match.candidates.map((e) => e.name),
           logged: done.slice(0, 12).map((e) => e.name),
         });
@@ -580,6 +731,7 @@ export function createClientTools(
       : [setNumber !== null ? sets[Math.round(setNumber) - 1] : sets[sets.length - 1]];
     const before = formatSets(targets, ex);
     const store = getStore();
+    memory.lastLog = null;
     const info = { exercise: ex.name, session_date: session.date, session_day: session.routineDayName };
 
     if (bool(params.delete) === true) {
@@ -594,7 +746,8 @@ export function createClientTools(
 
     const isTime = ex.measureType === 'time';
     const weight = num(params.weight_kg);
-    const amount = isTime ? num(params.duration_sec) ?? num(params.reps) : num(params.reps);
+    const reps = orNull(num(params.reps));
+    const amount = isTime ? orNull(num(params.duration_sec)) ?? reps : reps;
     if (weight === null && amount === null) {
       return fail('missing_new_value', { ...info, sets: formatSets(sets, ex), hint: 'Preguntá cuál es el dato correcto.' });
     }
@@ -625,7 +778,7 @@ export function createClientTools(
   const finish_session: ClientToolHandler = async (params) => {
     const session = currentSession();
     if (!session) return fail('no_active_session');
-    const exhaustionRaw = num(params.exhaustion);
+    const exhaustionRaw = orNull(num(params.exhaustion));
     getStore().finishSession(session.id, {
       exhaustion:
         exhaustionRaw === null ? session.exhaustion : Math.min(10, Math.max(1, Math.round(exhaustionRaw))),
@@ -635,6 +788,7 @@ export function createClientTools(
       notes: text(params.notes) || undefined,
     });
     const sets = session.blocks.reduce((n, b) => n + b.sets.length, 0);
+    const endMs = new Date(sessionEnd(session, new Date().toISOString())).getTime();
     memory.sessionId = null;
     memory.blocks.clear();
     memory.createdBlocks.clear();
@@ -644,7 +798,7 @@ export function createClientTools(
       day: session.routineDayName,
       exercises: session.blocks.filter((b) => b.sets.length > 0).length,
       sets,
-      minutes: Math.max(1, Math.round((Date.now() - new Date(session.startTime).getTime()) / 60000)),
+      minutes: Math.max(1, Math.round((endMs - new Date(session.startTime).getTime()) / 60000)),
     });
   };
 

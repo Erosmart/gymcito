@@ -1,4 +1,6 @@
 import { useId } from 'react';
+import type { AppLanguage } from '../types/gym';
+import { formatNumber } from '../utils/calculations';
 
 interface Point {
   label: string;
@@ -16,6 +18,8 @@ interface MiniChartProps {
   emptyText?: string;
   /** Descripción accesible del gráfico. */
   ariaLabel?: string;
+  /** Separador decimal: coma en español. Sin idioma, punto. */
+  language?: AppLanguage;
 }
 
 export function MiniChart({
@@ -27,6 +31,7 @@ export function MiniChart({
   referenceLabel,
   emptyText = 'Sin datos suficientes para graficar todavía.',
   ariaLabel,
+  language = 'en',
 }: MiniChartProps) {
   const gradId = useId();
 
@@ -40,7 +45,7 @@ export function MiniChart({
 
   const width = 320;
   const padL = 38;
-  const padR = 18;
+  const padR = 22;
   const padT = 22;
   const padB = 26;
   const plotW = width - padL - padR;
@@ -66,6 +71,16 @@ export function MiniChart({
 
   // Evitar superposición de etiquetas cuando hay muchos puntos
   const labelStride = points.length > 6 ? Math.ceil(points.length / 5) : 1;
+  const lastIdx = points.length - 1;
+  // Con muchos registros los círculos se tapan entre sí: quedan solo los que llevan etiqueta.
+  const dense = points.length > 24;
+  const num = (v: number) => {
+    const rounded = Math.round(v * 10) / 10;
+    return Number.isInteger(rounded) ? String(rounded) : formatNumber(rounded, language);
+  };
+  /** Los pesos con cuartos de kilo (61,25) van completos: redondeados se leería otro peso. */
+  const exact = (v: number) =>
+    Math.abs(v - Math.round(v * 10) / 10) < 0.001 ? num(v) : formatNumber(v, language, 2);
 
   return (
     <div style={{ width: '100%' }}>
@@ -104,7 +119,7 @@ export function MiniChart({
                 fontSize="10"
                 fontFamily="inherit"
               >
-                {Number.isInteger(v) ? v : v.toFixed(1)}
+                {num(v)}
               </text>
             </g>
           );
@@ -156,8 +171,10 @@ export function MiniChart({
         {points.map((p, idx) => {
           const x = getX(idx);
           const y = getY(p.value);
+          // La penúltima etiqueta no se dibuja si queda pegada a la última.
           const showLabel =
-            idx === 0 || idx === points.length - 1 || idx % labelStride === 0;
+            idx === lastIdx || (idx % labelStride === 0 && lastIdx - idx >= labelStride);
+          if (dense && !showLabel) return null;
           return (
             <g key={`${p.label}-${idx}`}>
               <circle cx={x} cy={y} r="4.5" fill="var(--chart-dot)" stroke={accentColor} strokeWidth="2.5" />
@@ -171,8 +188,8 @@ export function MiniChart({
                     fontSize="10"
                     fontWeight="700"
                   >
-                    {Number.isInteger(p.value) ? p.value : p.value.toFixed(1)}
-                    {unit ? ` ${unit}` : ''}
+                    {exact(p.value)}
+                    {unit.startsWith('/') || !unit ? unit : ` ${unit}`}
                   </text>
                   <text
                     x={x}

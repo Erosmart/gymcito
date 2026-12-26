@@ -6,7 +6,8 @@
   width: 100%;
   max-width: 1040px;
   margin: 0 auto;
-  padding: 16px 20px 64px;
+  padding: calc(16px + env(safe-area-inset-top, 0px)) max(20px, env(safe-area-inset-right, 0px))
+    calc(64px + env(safe-area-inset-bottom, 0px)) max(20px, env(safe-area-inset-left, 0px));
   display: flex;
   flex-direction: column;
   gap: 56px;
@@ -166,7 +167,7 @@
 .landing .landing-panel-sub {
   margin-top: 2px;
   font-size: 12px;
-  color: rgb(var(--ink-2));
+  color: rgb(var(--ink)); /* arriba el panel es cielo pleno: ink-2 no llega a 4,5:1 */
 }
 
 .landing-panel-sample {
@@ -308,6 +309,11 @@
 .onboarding-card h1 {
   font-size: 1.7rem;
   margin-bottom: 6px;
+}
+
+/* Recibe el foco al cambiar de paso; no es un control. */
+.onboarding-card h1:focus {
+  outline: none;
 }
 
 .onboarding-card .landing-lead {
@@ -514,9 +520,12 @@
   font-size: clamp(2.2rem, 6.5vw, 3.8rem);
 }
 
-.landing .landing-biohack p,
-.landing-biohack-label {
+.landing .landing-biohack p {
   color: rgb(var(--ink-2));
+}
+
+.landing-biohack-label {
+  color: rgb(var(--ink));
 }
 
 .landing-biohack-intro {
@@ -591,6 +600,12 @@
   }
 }
 
+@media (max-width: 380px) {
+  .landing-biohack-goals {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Onboarding paso a paso: opciones grandes, una pregunta por pantalla */
 .onboarding-option {
   justify-content: space-between;
@@ -627,6 +642,17 @@
 .onboarding-days-all .btn {
   padding-inline: 0;
   font-size: 18px;
+}
+
+@media (max-width: 460px) {
+  .onboarding-days-all {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.onboarding-injury {
+  padding-inline: 10px;
+  white-space: normal;
 }
 
 .onboarding-worklist,

@@ -100,6 +100,8 @@ export async function parseStudyFile(
 ): Promise<{ ok: true; result: StudyResult } | { ok: false; error: StudyErrorCode }> {
   let blob: Blob = file;
   let mediaType = file.type;
+  // Algunos celulares no informan el tipo de un PDF elegido desde Archivos.
+  if (!mediaType.startsWith('image/') && /\.pdf$/i.test(file.name)) mediaType = 'application/pdf';
   if (mediaType !== 'application/pdf') {
     if (!mediaType.startsWith('image/')) return { ok: false, error: 'unsupported' };
     if (!IMAGE_TYPES.includes(mediaType) || file.size > 4 * 1024 * 1024) {
@@ -135,7 +137,7 @@ export async function parseStudyFile(
     if (!body.result) return { ok: false, error: 'failed' };
     return { ok: true, result: body.result };
   } catch {
-    return { ok: false, error: 'failed' };
+    return { ok: false, error: navigator.onLine === false ? 'offline' : 'failed' };
   }
 }
 
@@ -157,17 +159,12 @@ const strip = (s: string) =>
 /** Campo de Cuerpo que corresponde a un perímetro del estudio, o null si no hay. */
 export function perimeterField(name: string): PerimeterField | null {
   const n = strip(name);
-  if (/brazo|arm/.test(n)) {
-    if (/contra|flex|tens/.test(n)) return 'brazoTension';
-    if (/relaj|relax/.test(n) || !/antebrazo|forearm/.test(n)) return 'brazoRelajado';
-    return null;
-  }
+  if (/antebrazo|forearm/.test(n)) return null;
+  if (/brazo|arm/.test(n)) return /contra|flex|tens/.test(n) ? 'brazoTension' : 'brazoRelajado';
   if (/cintura|waist/.test(n)) return 'cintura';
+  // Antes que cadera: "muslo (1 cm del glúteo)" es un muslo.
+  if (/muslo|thigh/.test(n)) return /medi|mid/.test(n) ? 'musloMedio' : 'musloMaximo';
   if (/cadera|gluteo|hip/.test(n)) return 'cadera';
-  if (/muslo|thigh/.test(n)) {
-    if (/medi|mid/.test(n)) return 'musloMedio';
-    return 'musloMaximo';
-  }
   if (/pantorrilla|gemelo|calf/.test(n)) return 'pantorrilla';
   return null;
 }

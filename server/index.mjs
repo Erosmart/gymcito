@@ -97,7 +97,8 @@ function readClaims(jwt) {
 /**
  * Verifica el JWT pidiéndole al backend de Amplify una consulta como ese usuario. Un token
  * vencido, falso o firmado por otro backend vuelve 401. user_state tiene RLS por dueño, así que
- * la consulta no expone datos de nadie (y no los usamos).
+ * la consulta no expone datos de nadie (y no los usamos). Si el backend falla (no contesta si el
+ * token vale) tira error: es un 502, no un "iniciá sesión".
  */
 async function verifyUser(jwt) {
   const claims = readClaims(jwt);
@@ -111,8 +112,9 @@ async function verifyUser(jwt) {
     headers: { apikey: PUBLISHABLE_KEY, authorization: `Bearer ${jwt}` },
     signal: AbortSignal.timeout(8000),
   });
+  if (res.status >= 500 || res.status === 429) throw new Error(`backend ${res.status}`);
   if (!res.ok) return null;
-  const rows = await res.json().catch(() => null);
+  const rows = await res.json();
   if (!Array.isArray(rows)) return null;
   if (rows.length > 0 && rows[0].owner_id !== claims.sub) return null;
   const user = { id: claims.sub };
@@ -159,8 +161,12 @@ async function requireUser(req, res) {
   return user;
 }
 
-/** Lee el cuerpo JSON con un tope de bytes; null si se pasa o no es JSON. */
+/**
+ * Lee el cuerpo JSON con un tope de bytes: { body } (null si no es JSON) o { tooLarge: true }. Si se
+ * pasa, deja de leer pero no corta la conexión, para que llegue a responderse el 413.
+ */
 function readJsonBody(req, maxBytes) {
+  if (Number(req.headers['content-length']) > maxBytes) return Promise.resolve({ tooLarge: true });
   return new Promise((resolve) => {
     let size = 0;
     const chunks = [];
@@ -171,10 +177,12 @@ function readJsonBody(req, maxBytes) {
       resolve(value);
     };
     req.on('data', (chunk) => {
+      if (done) return;
       size += chunk.length;
       if (size > maxBytes) {
+        chunks.length = 0;
+        req.pause();
         finish({ tooLarge: true });
-        req.destroy();
         return;
       }
       chunks.push(chunk);
@@ -187,6 +195,7 @@ function readJsonBody(req, maxBytes) {
       }
     });
     req.on('error', () => finish({ body: null }));
+    req.on('close', () => finish({ body: null }));
   });
 }
 
@@ -261,7 +270,7 @@ async function handleStudyParse(req, res) {
 
   // base64 agranda ~4/3; dejamos margen para el resto del JSON.
   const { body, tooLarge } = await readJsonBody(req, Math.ceil(STUDY_MAX_BYTES * 1.4) + 4096);
-  if (tooLarge) return json(res, 413, { error: 'file_too_large' });
+  if (tooLarge) return json(res, 413, { error: 'file_too_large' }, { connection: 'close' });
   if (!body || typeof body !== 'object') return json(res, 400, { error: 'invalid_body' });
   const { mediaType, data } = body;
   if (typeof mediaType !== 'string' || !STUDY_MEDIA_TYPES.includes(mediaType)) {
@@ -277,14 +286,21 @@ async function handleStudyParse(req, res) {
   if (!out.ok) {
     // Nunca se registra el contenido ni la clave: solo el código.
     console.error(`studies parse error: ${out.error}`);
-    const status = out.error === 'not_a_study' ? 422 : 502;
-    return json(res, status, { error: out.error });
+    // Al navegador no le llega el detalle del proveedor.
+    if (out.error === 'not_a_study') return json(res, 422, { error: out.error });
+    return json(res, 502, { error: 'study_read_failed' });
   }
   return json(res, 200, { result: out.result });
 }
 
 const server = createServer((req, res) => {
-  const { pathname } = new URL(req.url ?? '/', 'http://localhost');
+  let pathname;
+  try {
+    ({ pathname } = new URL(req.url ?? '/', 'http://localhost'));
+  } catch {
+    // Una ruta como "//" no se puede leer: sin esto, el error tiraba abajo el servidor.
+    return json(res, 400, { error: 'bad_request' });
+  }
 
   if (pathname === '/api/health') return json(res, 200, { ok: true });
 

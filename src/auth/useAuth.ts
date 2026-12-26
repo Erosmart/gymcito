@@ -77,8 +77,22 @@ export function useAuth() {
   useEffect(() => {
     void refresh();
     const onOnline = () => void refresh();
+    // La sesión se cerró o cambió en otra pestaña: esta la sigue.
+    const onStorage = (event: StorageEvent) => {
+      if (!BACKEND_ENABLED || event.key !== USER_KEY) return;
+      if (event.newValue) {
+        void refresh();
+      } else {
+        setUser(null);
+        setStatus('signedOut');
+      }
+    };
     window.addEventListener('online', onOnline);
-    return () => window.removeEventListener('online', onOnline);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('storage', onStorage);
+    };
   }, [refresh]);
 
   /** Devuelve false si no se pudo cerrar (por ejemplo, sin conexión). */

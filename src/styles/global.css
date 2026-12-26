@@ -80,7 +80,9 @@ p {
 
 .app-main {
   flex: 1;
-  padding: 14px 14px calc(var(--nav-height) + 26px);
+  padding: calc(14px + env(safe-area-inset-top, 0px)) max(14px, env(safe-area-inset-right, 0px))
+    calc(var(--nav-height) + 26px + env(safe-area-inset-bottom, 0px))
+    max(14px, env(safe-area-inset-left, 0px));
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -319,6 +321,7 @@ button {
   border: none;
   background: none;
   padding: 0;
+  touch-action: manipulation; /* sin zoom por doble toque al sumar o restar rápido */
 }
 
 button:disabled {
@@ -327,6 +330,8 @@ button:disabled {
 }
 
 button:focus-visible,
+a:focus-visible,
+summary:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
@@ -399,6 +404,13 @@ textarea:focus-visible {
   min-height: 38px;
   padding: 7px 14px;
   font-size: 13px;
+}
+
+/* El área táctil llega a 44px sin agrandar el botón. */
+.btn-sm::after {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
 }
 
 .btn-lg {
@@ -632,7 +644,7 @@ textarea:focus-visible {
   border-radius: var(--radius-sm);
   color: var(--text-primary);
   font-family: inherit;
-  font-size: 15px;
+  font-size: 16px; /* con menos, iOS hace zoom al enfocar */
   padding: 11px 13px;
   outline: none;
   transition: border-color 0.15s ease;
@@ -655,7 +667,7 @@ textarea:focus-visible {
   min-height: 70px;
 }
 
-/* Barra inferior: blanca translúcida con línea arriba; la pestaña activa lleva el ícono en una píldora navy */
+/* Barra inferior: blanca con línea arriba; la pestaña activa lleva el ícono en una píldora navy */
 .bottom-nav {
   position: fixed;
   bottom: 0;
@@ -665,9 +677,7 @@ textarea:focus-visible {
   max-width: 520px;
   height: calc(var(--nav-height) + env(safe-area-inset-bottom, 0px));
   padding: 6px 6px env(safe-area-inset-bottom, 0px);
-  background: rgb(var(--surface) / 0.9);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
+  background: rgb(var(--surface)); /* sólida: el desenfoque trababa el scroll en teléfonos modestos */
   border-top: 1px solid rgb(var(--line));
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -730,6 +740,7 @@ textarea:focus-visible {
 .sheet-panel {
   width: 100%;
   max-width: 520px;
+  max-height: 88vh; /* navegadores sin dvh */
   max-height: 88dvh;
   background: var(--sheet-bg);
   border-top: 1px solid var(--glass-border);
@@ -758,8 +769,24 @@ textarea:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
   padding: 16px 18px 12px;
   border-bottom: 1px solid var(--glass-border);
+}
+
+/* Se tocan con una mano y en movimiento: nunca menos de 44 px. */
+.sheet-header .btn,
+.session-hud .btn,
+.session-hud .chip {
+  flex-shrink: 0;
+  min-width: 44px;
+  min-height: 44px;
+}
+
+/* Botón que se ve como texto, con zona de toque de botón. */
+.tap-text {
+  padding: 14px 10px;
+  margin: -14px -10px;
 }
 
 .sheet-title {
@@ -770,7 +797,7 @@ textarea:focus-visible {
 }
 
 .sheet-body {
-  padding: 16px 18px 26px;
+  padding: 16px 18px max(26px, calc(12px + env(safe-area-inset-bottom, 0px)));
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -782,9 +809,7 @@ textarea:focus-visible {
   position: sticky;
   top: 8px;
   z-index: 25;
-  background: rgb(var(--surface) / 0.92);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  background: rgb(var(--surface));
   border: 1px solid var(--glass-border);
   border-radius: var(--radius-lg);
   padding: 11px 13px;
@@ -820,7 +845,7 @@ textarea:focus-visible {
   /* Aviso informativo: no tiene que bloquear los toques a los botones que quedan debajo. */
   pointer-events: none;
   position: fixed;
-  top: 16px;
+  top: max(16px, env(safe-area-inset-top, 0px));
   left: 50%;
   transform: translateX(-50%);
   width: calc(100% - 28px);
@@ -1036,11 +1061,11 @@ textarea:focus-visible {
 
 .week-cell.train {
   background: var(--bar-gradient);
+  color: rgb(var(--on-pastel)); /* el gradiente sigue claro en el tema oscuro */
 }
 
 .week-cell.light {
-  background: var(--bar-gradient);
-  opacity: 0.55;
+  background: linear-gradient(rgb(var(--surface) / 0.55), rgb(var(--surface) / 0.55)), var(--bar-gradient);
 }
 
 .week-cell.rest {
@@ -1243,7 +1268,7 @@ button.solid-metric-pill {
 
 /* El coach flota abajo a la derecha: se le deja lugar para que no tape nada. */
 .app-shell.has-coach .app-main {
-  padding-bottom: calc(var(--nav-height) + 112px);
+  padding-bottom: calc(var(--nav-height) + 112px + env(safe-area-inset-bottom, 0px));
 }
 
 .app-shell.in-session .voice-coach__write {
@@ -1302,8 +1327,6 @@ button.solid-metric-pill {
   color: var(--text-secondary);
   background: var(--pill-bg);
   border: 1px solid var(--glass-border, rgba(255, 255, 255, 0.14));
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
 }
 
 .app-loading {
@@ -1373,8 +1396,6 @@ button.solid-metric-pill {
     padding: 32px 14px;
     border-top: 0;
     background: none;
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
     grid-template-columns: 1fr;
     align-content: start;
     gap: 6px;

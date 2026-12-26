@@ -12,6 +12,7 @@ import {
 import { BottomSheet } from '../components/BottomSheet';
 import { MiniChart } from '../components/MiniChart';
 import { TechniquePanel, hasTechnique, techniqueLabel } from '../components/TechniquePanel';
+import { englishName, findSameName, searchExercises } from '../data/exerciseSearch';
 import { APP_COPY, detectLanguage } from '../i18n/appCopy';
 import type { GymStore } from '../store/useGymStore';
 import type {
@@ -73,13 +74,23 @@ export function EjerciciosScreen({ store, language }: EjerciciosScreenProps) {
 
   // Precompute metadata per exercise so we don't rescan sessions repeatedly inside render
   const exerciseMeta = useMemo(() => {
-    const meta = new Map<string, { sessionsCount: number; hasConfirm: boolean; hasPain: boolean }>();
+    const meta = new Map<
+      string,
+      { sessionsCount: number; hasConfirm: boolean; hasPain: boolean; best: string | null }
+    >();
     for (const ex of state.exercises) {
       const hist = getExerciseHistory(ex.id, state.sessions);
+      // Sin peso (dominadas, planchas) la mejor marca son las repeticiones o los segundos.
+      const isTime = ex.measureType === 'time';
+      const best = hist.reduce(
+        (max, h) => h.sets.reduce((m, s) => Math.max(m, (isTime ? s.durationSec : s.reps) ?? 0), max),
+        0
+      );
       meta.set(ex.id, {
         sessionsCount: hist.length,
         hasConfirm: hist.some((h) => h.sets.some((s) => s.toConfirm)),
         hasPain: hist.some((h) => h.sets.some((s) => s.fatigue === 'pain')),
+        best: best > 0 ? (isTime ? `${best} s` : `${best} reps`) : null,
       });
     }
     return meta;
@@ -90,19 +101,18 @@ export function EjerciciosScreen({ store, language }: EjerciciosScreenProps) {
     [exerciseMeta]
   );
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return state.exercises.filter((ex) => {
-      const mOk = muscleFilter === 'all' || ex.primaryMuscle === muscleFilter;
-      const cOk = !onlyToConfirm || Boolean(exerciseMeta.get(ex.id)?.hasConfirm);
-      const qOk =
-        !q ||
-        ex.name.toLowerCase().includes(q) ||
-        t.muscles[ex.primaryMuscle].toLowerCase().includes(q) ||
-        t.equipment[ex.equipment]?.toLowerCase().includes(q);
-      return mOk && cOk && qOk;
-    });
-  }, [state.exercises, query, muscleFilter, onlyToConfirm, exerciseMeta, t]);
+  // Al confirmar la última serie el filtro desaparece: la lista vuelve a mostrarse entera.
+  const confirmOnly = onlyToConfirm && confirmExerciseCount > 0;
+
+  const filtered = useMemo(
+    () =>
+      searchExercises(state.exercises, query).filter(
+        (ex) =>
+          (muscleFilter === 'all' || ex.primaryMuscle === muscleFilter) &&
+          (!confirmOnly || Boolean(exerciseMeta.get(ex.id)?.hasConfirm))
+      ),
+    [state.exercises, query, muscleFilter, confirmOnly, exerciseMeta]
+  );
 
   const selectedEx: Exercise | null = selectedExId ? exMap.get(selectedExId) ?? null : null;
 
@@ -135,17 +145,27 @@ export function EjerciciosScreen({ store, language }: EjerciciosScreenProps) {
     );
   }, [selectedEx, selectedHistory]);
 
+  // Solo las medidas que este ejercicio tiene: sin peso cargado, van las repeticiones o el tiempo.
+  const isTimed = selectedEx?.measureType === 'time';
+  const hasWeight = selectedHistory.some((h) => h.sets.some((s) => (s.weightKg ?? 0) > 0));
+  const chartMetrics: ('weight' | '1rm' | 'reps')[] = !hasWeight
+    ? ['reps']
+    : isTimed
+      ? ['weight', 'reps']
+      : ['weight', '1rm', 'reps'];
+  const metric = chartMetrics.includes(chartMetric) ? chartMetric : chartMetrics[0];
+
   const chartPoints = useMemo(() => {
     if (!selectedEx) return [];
     return [...selectedHistory]
       .reverse()
       .map((entry) => {
         const label = formatDateShort(entry.session.date);
-        if (chartMetric === 'weight') {
+        if (metric === 'weight') {
           const maxW = entry.sets.reduce((m, s) => Math.max(m, s.weightKg ?? 0), 0);
           return { label, value: maxW };
         }
-        if (chartMetric === '1rm') {
+        if (metric === '1rm') {
           const max1RM = entry.sets.reduce(
             (m, s) => Math.max(m, estimate1RM(s.weightKg, s.reps)),
             0
@@ -156,11 +176,19 @@ export function EjerciciosScreen({ store, language }: EjerciciosScreenProps) {
         return { label, value: totalReps };
       })
       .filter((p) => p.value > 0);
-  }, [selectedEx, selectedHistory, chartMetric]);
+  }, [selectedEx, selectedHistory, metric]);
+
+  const sameName = findSameName(state.exercises, newName);
+
+  const openNewSheet = (name: string) => {
+    setNewName(name);
+    if (muscleFilter !== 'all') setNewMuscle(muscleFilter);
+    setShowNewSheet(true);
+  };
 
   const handleCreateExercise = () => {
-    if (!newName.trim()) return;
-    store.addExercise({
+    if (!newName.trim() || sameName) return;
+    const created = store.addExercise({
       name: newName.trim(),
       primaryMuscle: newMuscle,
       secondaryMuscles: [],
@@ -174,24 +202,27 @@ export function EjerciciosScreen({ store, language }: EjerciciosScreenProps) {
     });
     setNewName('');
     setShowNewSheet(false);
+    // Se abre el ejercicio creado, así se ve que quedó guardado.
+    setSelectedExId(created.id);
   };
 
+  const parseNumber = (text: string) => (text.trim() === '' ? null : Number(text.replace(',', '.')));
+  const validNumber = (n: number | null) => n === null || (Number.isFinite(n) && n >= 0);
+  const confirmValid =
+    !confirmingSet ||
+    (validNumber(parseNumber(confirmingSet.weight)) && validNumber(parseNumber(confirmingSet.repsOrTime)));
+
   const handleSaveConfirmSet = () => {
-    if (!confirmingSet) return;
-    const w =
-      confirmingSet.weight.trim() === ''
-        ? null
-        : Number(confirmingSet.weight.replace(',', '.'));
-    const v =
-      confirmingSet.repsOrTime.trim() === ''
-        ? null
-        : Number(confirmingSet.repsOrTime.replace(',', '.'));
+    if (!confirmingSet || !confirmValid) return;
+    const w = parseNumber(confirmingSet.weight);
+    const raw = parseNumber(confirmingSet.repsOrTime);
+    const v = raw === null ? null : Math.round(raw);
 
     store.updateLoggedSet(confirmingSet.sessionId, confirmingSet.setId, {
-      weightKg: w !== null && !Number.isNaN(w) ? w : null,
+      weightKg: w,
       ...(confirmingSet.isTime
-        ? { durationSec: v !== null && !Number.isNaN(v) ? v : null }
-        : { reps: v !== null && !Number.isNaN(v) ? v : null }),
+        ? { durationSec: v }
+        : { reps: v }),
       toConfirm: false,
       toConfirmReason: undefined,
     });
@@ -208,7 +239,7 @@ export function EjerciciosScreen({ store, language }: EjerciciosScreenProps) {
         <button
           type="button"
           className="btn btn-sm btn-primary"
-          onClick={() => setShowNewSheet(true)}
+          onClick={() => openNewSheet('')}
         >
           <Plus size={15} /> {ej.newButton}
         </button>
@@ -241,15 +272,17 @@ export function EjerciciosScreen({ store, language }: EjerciciosScreenProps) {
         {confirmExerciseCount > 0 && (
           <button
             type="button"
-            className={`chip ${onlyToConfirm ? 'tone-warning' : ''}`}
-            onClick={() => setOnlyToConfirm((v) => !v)}
+            className={`chip ${confirmOnly ? 'tone-warning' : ''}`}
+            aria-pressed={confirmOnly}
+            onClick={() => setOnlyToConfirm(!confirmOnly)}
           >
             <AlertCircle size={13} /> {ej.toConfirmFilter(confirmExerciseCount)}
           </button>
         )}
         <button
           type="button"
-          className={`chip ${muscleFilter === 'all' && !onlyToConfirm ? 'active' : ''}`}
+          className={`chip ${muscleFilter === 'all' && !confirmOnly ? 'active' : ''}`}
+          aria-pressed={muscleFilter === 'all' && !confirmOnly}
           onClick={() => {
             setMuscleFilter('all');
             setOnlyToConfirm(false);
@@ -262,6 +295,7 @@ export function EjerciciosScreen({ store, language }: EjerciciosScreenProps) {
             key={m}
             type="button"
             className={`chip ${muscleFilter === m ? 'active' : ''}`}
+            aria-pressed={muscleFilter === m}
             onClick={() => setMuscleFilter(m)}
           >
             {t.muscles[m]}
@@ -276,14 +310,24 @@ export function EjerciciosScreen({ store, language }: EjerciciosScreenProps) {
             <div className="text-sm text-muted">
               {ej.noResults}
             </div>
+            {(muscleFilter !== 'all' || confirmOnly) && (
+              <button
+                type="button"
+                className="btn btn-sm btn-glass"
+                style={{ alignSelf: 'center' }}
+                onClick={() => {
+                  setMuscleFilter('all');
+                  setOnlyToConfirm(false);
+                }}
+              >
+                {ej.clearFilters}
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-sm btn-primary"
               style={{ alignSelf: 'center' }}
-              onClick={() => {
-                setNewName(query.trim());
-                setShowNewSheet(true);
-              }}
+              onClick={() => openNewSheet(query.trim())}
             >
               <Plus size={15} /> {ej.createNamed(query.trim() || ej.newExerciseFallback)}
             </button>
@@ -296,6 +340,7 @@ export function EjerciciosScreen({ store, language }: EjerciciosScreenProps) {
           const sessionsCount = meta?.sessionsCount ?? 0;
           const hasConfirm = meta?.hasConfirm ?? false;
           const hasPain = meta?.hasPain ?? false;
+          const english = englishName(ex, lang);
 
           return (
             <button
@@ -309,13 +354,18 @@ export function EjerciciosScreen({ store, language }: EjerciciosScreenProps) {
                 <div>
                   <div className="font-bold">{ex.name}</div>
                   <div className="text-xs text-muted" style={{ marginTop: 2 }}>
+                    {english ? `${english} · ` : ''}
                     {t.muscles[ex.primaryMuscle]} · {t.equipment[ex.equipment]}
                   </div>
                 </div>
-                {rec ? (
-                  <div className="solid-metric-pill text-xs">{fw(rec.bestWeightKg)}</div>
+                {rec || meta?.best ? (
+                  <div className="solid-metric-pill text-xs">
+                    {rec ? fw(rec.bestWeightKg) : meta?.best}
+                  </div>
                 ) : (
-                  <span className="text-xs text-muted">{ej.noRecord}</span>
+                  sessionsCount === 0 && (
+                    <span className="text-xs text-muted">{ej.noRecord}</span>
+                  )
                 )}
               </div>
 
@@ -327,7 +377,7 @@ export function EjerciciosScreen({ store, language }: EjerciciosScreenProps) {
                     </span>
                   )}
                   {rec && rec.best1RM > 0 && (
-                    <span className="badge badge-info">{ej.est1rmBadge(rec.best1RM)}</span>
+                    <span className="badge badge-info">{ej.est1rmBadge(fw(rec.best1RM))}</span>
                   )}
                   {sessionsCount > 0 && (
                     <span className="badge badge-muted">{t.common.sessions(sessionsCount)}</span>
@@ -351,6 +401,7 @@ export function EjerciciosScreen({ store, language }: EjerciciosScreenProps) {
 
       {/* SHEET: DETALLE DE EJERCICIO */}
       <BottomSheet
+        key={selectedExId ?? 'none'}
         closeLabel={t.common.close}
         open={Boolean(selectedEx)}
         title={selectedEx?.name ?? ''}
@@ -362,6 +413,9 @@ export function EjerciciosScreen({ store, language }: EjerciciosScreenProps) {
         {selectedEx && selectedSuggestion && (
           <div className="stack-md">
             <div className="chip-row">
+              {englishName(selectedEx, lang) && (
+                <span className="badge badge-muted">{englishName(selectedEx, lang)}</span>
+              )}
               <span className="badge badge-info">{t.muscles[selectedEx.primaryMuscle]}</span>
               <span className="badge badge-muted">{t.equipment[selectedEx.equipment]}</span>
               <span className="badge badge-muted">{t.measureTypes[selectedEx.measureType]}</span>
@@ -373,16 +427,23 @@ export function EjerciciosScreen({ store, language }: EjerciciosScreenProps) {
             <div className="grid-3">
               <div className="solid-metric-box">
                 <span className="font-bold" style={{ fontSize: 20 }}>
-                  {records[selectedEx.id] ? fw(records[selectedEx.id].bestWeightKg) : '—'}
+                  {records[selectedEx.id]
+                    ? fw(records[selectedEx.id].bestWeightKg)
+                    : exerciseMeta.get(selectedEx.id)?.best ?? '—'}
                 </span>
                 <span className="solid-unit">
-                  <Award size={11} style={{ verticalAlign: 'middle' }} /> {ej.bestWeight}
+                  <Award size={11} style={{ verticalAlign: 'middle' }} />{' '}
+                  {records[selectedEx.id] || !exerciseMeta.get(selectedEx.id)?.best
+                    ? ej.bestWeight
+                    : isTimed
+                      ? ej.bestTime
+                      : ej.bestReps}
                 </span>
               </div>
               <div className="solid-metric-box">
                 <span className="font-bold" style={{ fontSize: 20 }}>
                   {records[selectedEx.id] && records[selectedEx.id].best1RM > 0
-                    ? `${records[selectedEx.id].best1RM} kg`
+                    ? fw(records[selectedEx.id].best1RM)
                     : '—'}
                 </span>
                 <span className="solid-unit">{ej.est1rm}</span>
@@ -448,24 +509,32 @@ export function EjerciciosScreen({ store, language }: EjerciciosScreenProps) {
                     {ej.trend}
                   </span>
                   <div className="row-center">
-                    {(['weight', '1rm', 'reps'] as const).map((m) => (
+                    {chartMetrics.map((m) => (
                       <button
                         key={m}
                         type="button"
-                        className={`chip ${chartMetric === m ? 'active' : ''}`}
-                        style={{ minHeight: 30, padding: '4px 10px', fontSize: 12 }}
+                        className={`chip ${metric === m ? 'active' : ''}`}
+                        aria-pressed={metric === m}
+                        style={{ minHeight: 44, padding: '4px 12px', fontSize: 12 }}
                         onClick={() => setChartMetric(m)}
                       >
-                        {m === 'weight' ? ej.chartWeight : m === '1rm' ? ej.chart1rm : ej.chartReps}
+                        {m === 'weight'
+                          ? ej.chartWeight
+                          : m === '1rm'
+                            ? ej.chart1rm
+                            : isTimed
+                              ? t.common.seconds
+                              : ej.chartReps}
                       </button>
                     ))}
                   </div>
                 </div>
                 <MiniChart
                   points={chartPoints}
-                  unit={chartMetric === 'reps' ? '' : 'kg'}
-                  accentColor={chartMetric === '1rm' ? 'var(--chart-2)' : 'var(--chart-1)'}
+                  unit={metric !== 'reps' ? 'kg' : isTimed ? 's' : ''}
+                  accentColor={metric === '1rm' ? 'var(--chart-2)' : 'var(--chart-1)'}
                   emptyText={t.common.noChartData}
+                  language={lang}
                 />
               </div>
             )}
@@ -552,6 +621,7 @@ export function EjerciciosScreen({ store, language }: EjerciciosScreenProps) {
                                 <button
                                   type="button"
                                   className="badge badge-warning"
+                                  style={{ height: 44, padding: '0 14px' }}
                                   onClick={() =>
                                     setConfirmingSet({
                                       sessionId: session.id,
@@ -585,6 +655,7 @@ export function EjerciciosScreen({ store, language }: EjerciciosScreenProps) {
                                 inputMode="decimal"
                                 className="input"
                                 placeholder={t.common.weightKgPlaceholder}
+                                aria-label={t.common.weightKgPlaceholder}
                                 value={confirmingSet.weight}
                                 onChange={(e) =>
                                   setConfirmingSet({ ...confirmingSet, weight: e.target.value })
@@ -594,6 +665,7 @@ export function EjerciciosScreen({ store, language }: EjerciciosScreenProps) {
                                 inputMode="decimal"
                                 className="input"
                                 placeholder={confirmingSet.isTime ? t.common.seconds : t.common.reps}
+                                aria-label={confirmingSet.isTime ? t.common.seconds : t.common.reps}
                                 value={confirmingSet.repsOrTime}
                                 onChange={(e) =>
                                   setConfirmingSet({ ...confirmingSet, repsOrTime: e.target.value })
@@ -602,6 +674,7 @@ export function EjerciciosScreen({ store, language }: EjerciciosScreenProps) {
                               <button
                                 type="button"
                                 className="btn btn-sm btn-primary"
+                                disabled={!confirmValid}
                                 onClick={handleSaveConfirmSet}
                               >
                                 <Check size={15} /> {t.common.ok}
@@ -638,6 +711,21 @@ export function EjerciciosScreen({ store, language }: EjerciciosScreenProps) {
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
             />
+            {sameName && (
+              <div className="row-between text-sm" role="status">
+                <span>{ej.sameName(sameName.name)}</span>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-glass"
+                  onClick={() => {
+                    setShowNewSheet(false);
+                    setSelectedExId(sameName.id);
+                  }}
+                >
+                  {ej.openIt}
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="stack-xs">
@@ -696,7 +784,7 @@ export function EjerciciosScreen({ store, language }: EjerciciosScreenProps) {
           <button
             type="button"
             className="btn btn-lg btn-primary btn-full"
-            disabled={!newName.trim()}
+            disabled={!newName.trim() || Boolean(sameName)}
             onClick={handleCreateExercise}
           >
             {ej.saveToCatalog}

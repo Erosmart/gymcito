@@ -42,7 +42,8 @@ const REPO_URL = 'https://github.com/Erosmart/gymcito';
 interface LandingPageProps {
   language: AppLanguage;
   onToggleLanguage: () => void;
-  onStart: () => void;
+  /** "Entrar" es para quien ya tiene cuenta; los demás botones, para crear una. */
+  onStart: (intent: 'signIn' | 'signUp') => void;
 }
 
 /**
@@ -69,7 +70,7 @@ export function LandingPage({ language, onToggleLanguage, onStart }: LandingPage
           >
             {t.langToggle}
           </button>
-          <button type="button" className="btn btn-sm btn-solid" onClick={onStart}>
+          <button type="button" className="btn btn-sm btn-solid" onClick={() => onStart('signIn')}>
             {t.nav.enter}
           </button>
         </div>
@@ -86,7 +87,7 @@ export function LandingPage({ language, onToggleLanguage, onStart }: LandingPage
             <h1 id="hero-title">{t.hero.title}</h1>
             <p className="landing-lead">{t.hero.subtitle}</p>
             <div className="landing-hero-actions">
-              <button type="button" className="btn btn-lg btn-primary" onClick={onStart}>
+              <button type="button" className="btn btn-lg btn-primary" onClick={() => onStart('signUp')}>
                 {t.hero.primary}
                 <ArrowRight size={16} aria-hidden="true" />
               </button>
@@ -326,7 +327,7 @@ export function LandingPage({ language, onToggleLanguage, onStart }: LandingPage
 
         <section className="landing-section landing-cta glass-card">
           <h2>{t.cta.title}</h2>
-          <button type="button" className="btn btn-lg btn-primary" onClick={onStart}>
+          <button type="button" className="btn btn-lg btn-primary" onClick={() => onStart('signUp')}>
             {t.cta.button}
           </button>
         </section>

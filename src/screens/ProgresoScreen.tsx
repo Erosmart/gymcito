@@ -7,16 +7,18 @@ import {
   Clock,
   Download,
   Pencil,
+  Plus,
   RotateCcw,
   Sparkles,
   Upload,
 } from 'lucide-react';
+import { AddSetForm, ExercisePicker } from '../components/AddSet';
 import { BottomSheet } from '../components/BottomSheet';
 import { SetEditor } from '../components/SetEditor';
 import { MiniChart } from '../components/MiniChart';
 import { APP_COPY, detectLanguage } from '../i18n/appCopy';
 import type { GymStore } from '../store/useGymStore';
-import type { AppLanguage, Exercise, Session } from '../types/gym';
+import type { AppLanguage, Exercise, LoggedSet, Session } from '../types/gym';
 import {
   computeExerciseRecords,
   computeExerciseSuggestion,
@@ -27,9 +29,11 @@ import {
   formatNumber,
   formatWeight,
   getExerciseHistory,
+  getLastExercisePerformance,
   getSessionAverageEffort,
   getWeeklySetsByMuscle,
 } from '../utils/calculations';
+import { importBackupFile } from '../utils/backup';
 
 interface ProgresoScreenProps {
   store: GymStore;
@@ -37,6 +41,8 @@ interface ProgresoScreenProps {
 }
 
 const LIST_LIMIT = 4;
+
+type ChartMode = 'weight' | '1rm' | 'reps';
 
 /** El ejercicio con más sesiones: es el que tiene un progreso para mostrar. */
 function mostTrained(exercises: Exercise[], sessions: Session[]): string {
@@ -55,9 +61,17 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
   const t = APP_COPY[lang];
   const pr = t.progreso;
   const fw = (w: number | null) => formatWeight(w, lang);
+  /** Sin ",0" en los enteros y con los cuartos de kilo completos: 60 · 62,5 · 21,25. */
+  const num = (v: number) =>
+    formatNumber(v, lang, Number.isInteger(v) ? 0 : Math.round(v * 10) / 10 === v ? 1 : 2);
   const exMap = useMemo(
     () => new Map(state.exercises.map((e) => [e.id, e])),
     [state.exercises]
+  );
+  // La sesión en curso está a medias: no se compara con las terminadas.
+  const finishedSessions = useMemo(
+    () => state.sessions.filter((s) => s.id !== state.activeSessionId),
+    [state.sessions, state.activeSessionId]
   );
   const records = useMemo(() => computeExerciseRecords(state.sessions), [state.sessions]);
   const weeklyMuscles = useMemo(
@@ -77,7 +91,7 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
   }, [state.exercises, state.sessions]);
 
   const [chartExId, setChartExId] = useState<string>(() => mostTrained(trackedExercises, state.sessions));
-  const [chartMode, setChartMode] = useState<'weight' | '1rm' | 'reps'>('weight');
+  const [chartMode, setChartMode] = useState<ChartMode>('weight');
   const [sessionChartMode, setSessionChartMode] = useState<
     'sets' | 'duration' | 'exhaustion' | 'effort'
   >('sets');
@@ -90,6 +104,15 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
 
   // Inline confirm editor inside Session Detail
   const [editingSetId, setEditingSetId] = useState<string | null>(null);
+  // Agregar lo que faltó: se elige el ejercicio (o viene del bloque) y se completa la serie.
+  const [addingExerciseId, setAddingExerciseId] = useState<string | null>(null);
+  const [pickingExercise, setPickingExercise] = useState(false);
+  const openSession = (id: string | null) => {
+    setEditingSetId(null);
+    setAddingExerciseId(null);
+    setPickingExercise(false);
+    setSelectedSessionId(id);
+  };
 
   useEffect(() => {
     if (trackedExercises.length > 0 && !trackedExercises.some((e) => e.id === chartExId)) {
@@ -135,28 +158,28 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
 
   // Quick comparisons: última vs anterior & peso vs inicio 2023
   const quickComparison = useMemo(() => {
-    const sorted = [...state.sessions].sort((a, b) => b.startTime.localeCompare(a.startTime));
+    const sorted = [...finishedSessions].sort((a, b) => b.startTime.localeCompare(a.startTime));
     const latest = sorted[0];
     const prev = sorted[1];
     const latestSets = latest ? latest.blocks.reduce((a, b) => a + b.sets.length, 0) : 0;
     const prevSets = prev ? prev.blocks.reduce((a, b) => a + b.sets.length, 0) : 0;
 
     const weightedMeas = [...state.measurements]
-      .filter((m) => m.weightKg !== null)
+      .filter((m) => typeof m.weightKg === 'number')
       .sort((a, b) => b.date.localeCompare(a.date));
     const latestW = weightedMeas[0]?.weightKg ?? null;
-    const baseW = weightedMeas[weightedMeas.length - 1]?.weightKg ?? null;
+    const baseW =
+      weightedMeas.length > 1 ? weightedMeas[weightedMeas.length - 1].weightKg : null;
     const deltaW =
       latestW !== null && baseW !== null ? Math.round((latestW - baseW) * 10) / 10 : null;
 
     return { latest, prev, latestSets, prevSets, latestW, deltaW };
-  }, [state.sessions, state.measurements]);
+  }, [finishedSessions, state.measurements]);
 
   // Session chart points (duración, series, agotamiento)
   const sessionChartPoints = useMemo(() => {
-    return [...state.sessions]
+    return [...finishedSessions]
       .sort((a, b) => a.startTime.localeCompare(b.startTime))
-      .slice(-8)
       .map((s) => {
         const label = formatDateShort(s.date);
         if (sessionChartMode === 'sets') {
@@ -170,23 +193,38 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
         }
         return { label, value: s.exhaustion ?? 0 };
       })
-      .filter((p) => p.value > 0);
-  }, [state.sessions, sessionChartMode]);
+      .filter((p) => p.value > 0)
+      .slice(-8);
+  }, [finishedSessions, sessionChartMode]);
+
+  const chartIsTime = exMap.get(chartExId)?.measureType === 'time';
+  // De más vieja a más nueva.
+  const chartHistory = useMemo(
+    () => (chartExId ? getExerciseHistory(chartExId, state.sessions).reverse() : []),
+    [chartExId, state.sessions]
+  );
+  // Sin peso (plancha, dominadas) solo tiene sentido contar repeticiones o segundos.
+  const chartModes = useMemo<ChartMode[]>(() => {
+    const weighted = chartHistory.some((h) => h.sets.some((s) => (s.weightKg ?? 0) > 0));
+    if (!weighted) return ['reps'];
+    return chartIsTime ? ['weight', 'reps'] : ['weight', '1rm', 'reps'];
+  }, [chartHistory, chartIsTime]);
+  const mode: ChartMode = chartModes.includes(chartMode) ? chartMode : 'reps';
+  const modeLabel = (m: ChartMode) =>
+    m === 'weight' ? pr.modeWeight : m === '1rm' ? pr.mode1rm : chartIsTime ? pr.modeSeconds : pr.modeReps;
+  const chartUnit = mode !== 'reps' ? 'kg' : chartIsTime ? 's' : '';
 
   const selectedChartPoints = useMemo(() => {
-    if (!chartExId) return [];
-    const hist = getExerciseHistory(chartExId, state.sessions);
-    return [...hist]
-      .reverse()
+    return chartHistory
       .map((entry) => {
         const label = formatDateShort(entry.session.date);
-        if (chartMode === 'weight') {
+        if (mode === 'weight') {
           return {
             label,
             value: entry.sets.reduce((m, s) => Math.max(m, s.weightKg ?? 0), 0),
           };
         }
-        if (chartMode === '1rm') {
+        if (mode === '1rm') {
           return {
             label,
             value: entry.sets.reduce(
@@ -201,21 +239,22 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
         };
       })
       .filter((p) => p.value > 0);
-  }, [chartExId, chartMode, state.sessions]);
+  }, [chartHistory, mode]);
 
   /** Primera sesión contra la última del ejercicio elegido, en una línea. */
   const chartChange = useMemo(() => {
     if (selectedChartPoints.length < 2) return null;
-    const unit = chartMode === 'reps' ? '' : ' kg';
+    const unit = chartUnit ? ` ${chartUnit}` : '';
+    const text = (v: number) => `${num(v)}${unit}`;
     const first = selectedChartPoints[0].value;
     const last = selectedChartPoints[selectedChartPoints.length - 1].value;
-    const diff = Math.round((last - first) * 10) / 10;
+    const diff = Math.round((last - first) * 100) / 100;
     return {
-      range: `${formatNumber(first, lang)}${unit} → ${formatNumber(last, lang)}${unit}`,
-      delta: diff === 0 ? pr.noChange : `${diff > 0 ? '+' : ''}${formatNumber(diff, lang)}${unit}`,
+      range: `${text(first)} → ${text(last)}`,
+      delta: diff === 0 ? pr.noChange : `${diff > 0 ? '+' : ''}${text(diff)}`,
       up: diff > 0,
     };
-  }, [selectedChartPoints, chartMode, lang, pr]);
+  }, [selectedChartPoints, chartUnit, lang, pr]);
 
   // Listas largas: se muestran las primeras y el resto a pedido.
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -236,23 +275,41 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
     return Object.values(records).sort((a, b) => b.best1RM - a.best1RM);
   }, [records]);
 
-  const handleFileImport = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const text = String(reader.result ?? '');
-      const res = store.importBackupJson(text);
-      setImportStatus(
-        res.ok
-          ? { ok: true, message: t.backup.restored }
-          : { ok: false, message: t.backup.importError }
-      );
-    };
-    reader.onerror = () => setImportStatus({ ok: false, message: t.backup.importError });
-    reader.readAsText(file);
     // Permite volver a elegir el mismo archivo después de un error.
     e.target.value = '';
+    if (!file) return;
+    setImportStatus(null);
+    const result = await importBackupFile(file, store, lang);
+    if (result) setImportStatus(result);
+  };
+
+  // Detalle de sesión: de dónde sale y a dónde va una serie agregada a mano.
+  const canAddSets = selectedSession !== null && selectedSession.id !== state.activeSessionId;
+  const addingExercise = addingExerciseId ? exMap.get(addingExerciseId) : undefined;
+  /** El store suma la serie al último bloque del ejercicio: ahí va el botón. */
+  const lastBlockId = (session: Session, exerciseId: string) =>
+    session.blocks.filter((b) => b.exerciseIds.includes(exerciseId)).at(-1)?.id;
+  const addSetForm = (session: Session, exercise: Exercise) => {
+    const here = session.blocks.flatMap((b) => b.sets.filter((st) => st.exerciseId === exercise.id));
+    const last: LoggedSet | undefined =
+      here.at(-1) ??
+      getLastExercisePerformance(exercise.id, state.sessions, session.id)?.sets.at(-1);
+    return (
+      <AddSetForm
+        key={exercise.id}
+        language={lang}
+        exercise={exercise}
+        last={last}
+        timestamp={session.endTime ?? session.startTime}
+        onAdd={(set) => {
+          store.addSetToSession(session.id, exercise.id, set);
+          setAddingExerciseId(null);
+        }}
+        onCancel={() => setAddingExerciseId(null)}
+      />
+    );
   };
 
   return (
@@ -278,7 +335,7 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
       <div className="grid-3">
         <div className="solid-metric-box">
           <span className="font-bold" style={{ fontSize: 22 }}>
-            {state.sessions.length}
+            {finishedSessions.length}
           </span>
           <span className="solid-unit">{pr.kpiSessions}</span>
         </div>
@@ -305,17 +362,19 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
           <div className="glass-soft" style={{ padding: '10px 11px' }}>
             <div className="text-xs text-muted">{pr.lastVsPrevious}</div>
             <div className="font-bold tabular" style={{ marginTop: 2 }}>
-              {t.common.sets(quickComparison.latestSets)}{' '}
+              {quickComparison.latest ? t.common.sets(quickComparison.latestSets) : '—'}
               {quickComparison.prev
-                ? `(${quickComparison.latestSets - quickComparison.prevSets >= 0 ? '+' : ''}${
+                ? ` (${quickComparison.latestSets - quickComparison.prevSets >= 0 ? '+' : ''}${
                     quickComparison.latestSets - quickComparison.prevSets
                   })`
                 : ''}
             </div>
             <div className="text-xs text-muted">
-              {quickComparison.latest?.durationMin
-                ? `${quickComparison.latest.durationMin} min`
-                : pr.noDuration}
+              {!quickComparison.latest
+                ? pr.noSessions
+                : quickComparison.latest.durationMin
+                  ? `${quickComparison.latest.durationMin} min`
+                  : pr.noDuration}
             </div>
           </div>
           <div className="glass-soft" style={{ padding: '10px 11px' }}>
@@ -330,7 +389,9 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
                 ? pr.sinceStart(
                     `${quickComparison.deltaW > 0 ? '+' : ''}${formatNumber(quickComparison.deltaW, lang)}`
                   )
-                : pr.noBaseline}
+                : quickComparison.latestW !== null
+                  ? pr.onlyOneMeasurement
+                  : pr.noBaseline}
             </div>
           </div>
         </div>
@@ -344,6 +405,7 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
           <div className="font-bold">{pr.exerciseProgress}</div>
           <select
             className="select"
+            aria-label={pr.exerciseProgress}
             value={chartExId}
             onChange={(e) => setChartExId(e.target.value)}
           >
@@ -355,21 +417,27 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
           </select>
 
           <div className="chip-row">
-            {(['weight', '1rm', 'reps'] as const).map((m) => (
+            {chartModes.map((m) => (
               <button
                 key={m}
                 type="button"
-                className={`chip ${chartMode === m ? 'active' : ''}`}
+                className={`chip ${mode === m ? 'active' : ''}`}
+                aria-pressed={mode === m}
                 onClick={() => setChartMode(m)}
               >
-                {m === 'weight' ? pr.modeWeight : m === '1rm' ? pr.mode1rm : pr.modeReps}
+                {modeLabel(m)}
               </button>
             ))}
           </div>
 
           {chartChange && (
             <div className="glass-soft row-between text-sm" style={{ padding: '10px 12px' }}>
-              <span className="tabular">{chartChange.range}</span>
+              <span>
+                <span className="text-xs text-muted" style={{ display: 'block' }}>
+                  {pr.firstVsLast}
+                </span>
+                <span className="tabular font-bold">{chartChange.range}</span>
+              </span>
               <span className={`badge ${chartChange.up ? 'badge-success' : 'badge-muted'}`}>
                 {chartChange.delta}
               </span>
@@ -377,10 +445,20 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
           )}
           <MiniChart
             points={selectedChartPoints}
-            unit={chartMode === 'reps' ? '' : 'kg'}
-            accentColor={chartMode === '1rm' ? 'var(--chart-2)' : 'var(--chart-1)'}
+            unit={chartUnit}
+            language={lang}
+            accentColor={mode === '1rm' ? 'var(--chart-2)' : 'var(--chart-1)'}
             emptyText={t.common.noChartData}
+            ariaLabel={[exMap.get(chartExId)?.name, modeLabel(mode), chartChange?.range]
+              .filter(Boolean)
+              .join(', ')}
           />
+          {selectedChartPoints.length === 1 && (
+            <p className="text-xs text-muted" style={{ margin: 0 }}>{pr.onePoint}</p>
+          )}
+          {mode === '1rm' && (
+            <p className="text-xs text-muted" style={{ margin: 0 }}>{pr.oneRmHint}</p>
+          )}
         </div>
       )}
 
@@ -513,7 +591,7 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
       </div>
       <div className="desk-col">
       {/* Gráfico por sesión (duración, agotamiento, series) */}
-      {state.sessions.length > 0 && (
+      {finishedSessions.length > 0 && (
         <div className="glass-card stack-sm">
           <div className="font-bold">{pr.sessionTrends}</div>
           <div className="chip-row">
@@ -522,6 +600,7 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
                 key={m}
                 type="button"
                 className={`chip ${sessionChartMode === m ? 'active' : ''}`}
+                aria-pressed={sessionChartMode === m}
                 onClick={() => setSessionChartMode(m)}
               >
                 {m === 'sets'
@@ -543,7 +622,7 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
             points={sessionChartPoints}
             unit={
               sessionChartMode === 'duration'
-                ? 'm'
+                ? 'min'
                 : sessionChartMode === 'exhaustion' || sessionChartMode === 'effort'
                   ? '/10'
                   : ''
@@ -556,6 +635,10 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
                   : 'var(--chart-green)'
             }
             emptyText={t.common.noChartData}
+            language={lang}
+            ariaLabel={`${pr.sessionTrends}: ${sessionChartPoints
+              .map((p) => `${p.label} ${num(p.value)}`)
+              .join(', ')}`}
           />
         </div>
       )}
@@ -566,7 +649,11 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
           <Award size={18} color="var(--success)" />
           <span className="font-bold">{pr.recordsTitle}</span>
         </div>
+        <p className="text-xs text-muted" style={{ margin: 0 }}>
+          {sortedRecords.length === 0 ? pr.noRecords : pr.oneRmHint}
+        </p>
 
+        {sortedRecords.length > 0 && (
         <table className="data-table">
           <thead>
             <tr>
@@ -592,13 +679,14 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
                     </span>
                   </td>
                   <td className="font-bold" style={{ color: 'var(--accent-primary)' }}>
-                    {rec.best1RM > 0 ? `${rec.best1RM} kg` : '—'}
+                    {rec.best1RM > 0 ? `${num(rec.best1RM)} kg` : '—'}
                   </td>
                 </tr>
               );
             })}
           </tbody>
         </table>
+        )}
         {moreButton('records', sortedRecords.length)}
       </div>
 
@@ -619,16 +707,16 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
                 type="button"
                 className="glass-soft"
                 style={{ padding: '11px 12px', textAlign: 'left', width: '100%' }}
-                onClick={() => {
-                  setEditingSetId(null);
-                  setSelectedSessionId(ses.id);
-                }}
+                onClick={() => openSession(ses.id)}
               >
                 <div className="row-between">
                   <span className="font-bold text-sm">{ses.routineDayName}</span>
                   <span className="text-xs text-muted">{formatDateShort(ses.date)}</span>
                 </div>
                 <div className="chip-row" style={{ marginTop: 6 }}>
+                  {ses.id === state.activeSessionId && (
+                    <span className="badge badge-success">{t.nav.liveSession}</span>
+                  )}
                   <span className="badge badge-info">{t.common.sets(setsCount)}</span>
                   {ses.durationMin && (
                     <span className="badge badge-muted">
@@ -651,6 +739,9 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
             );
           })}
           {moreButton('history', state.sessions.length)}
+          {state.sessions.length === 0 && (
+            <p className="text-xs text-muted" style={{ margin: 0 }}>{pr.noHistory}</p>
+          )}
         </div>
       </div>
 
@@ -662,10 +753,7 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
         closeLabel={t.common.close}
         open={Boolean(selectedSession)}
         title={selectedSession ? selectedSession.routineDayName : ''}
-        onClose={() => {
-          setSelectedSessionId(null);
-          setEditingSetId(null);
-        }}
+        onClose={() => openSession(null)}
       >
         {selectedSession && (
           <div className="stack-md">
@@ -682,9 +770,11 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
               {selectedSession.sleepQuality !== null && (
                 <span className="badge badge-muted">{pr.sleep(selectedSession.sleepQuality)}</span>
               )}
-              <span className="badge badge-muted">
-                {selectedSession.ateBefore === false ? pr.fasted : pr.ateBefore}
-              </span>
+              {typeof selectedSession.ateBefore === 'boolean' && (
+                <span className="badge badge-muted">
+                  {selectedSession.ateBefore ? pr.ateBefore : pr.fasted}
+                </span>
+              )}
               {selectedSession.wheyTiming && (
                 <span className="badge badge-success">
                   {pr.wheyBadge(t.whey[selectedSession.wheyTiming] ?? selectedSession.wheyTiming)}
@@ -700,7 +790,10 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
 
             <div className="stack-xs">
               <div className="section-label">{pr.blocksInOrder}</div>
-              <div className="text-xs text-muted">{t.setEditor.hint}</div>
+              <div className="text-xs text-muted">
+                {t.setEditor.hint}
+                {canAddSets ? ` ${pr.moveSetHint}` : ''}
+              </div>
               {selectedSession.blocks.map((block, idx) => (
                 <div key={block.id} className="glass-soft stack-xs" style={{ padding: '10px 12px' }}>
                   <div className="row-between">
@@ -744,7 +837,11 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
                           type="button"
                           className="set-row text-sm tabular"
                           aria-expanded={isEditing}
-                          onClick={() => setEditingSetId(isEditing ? null : st.id)}
+                          onClick={() => {
+                            setAddingExerciseId(null);
+                            setPickingExercise(false);
+                            setEditingSetId(isEditing ? null : st.id);
+                          }}
                         >
                           <span>
                             {block.mode === 'circuit' ? `${ex?.name} · ` : ''}S{st.setNumber}:{' '}
@@ -775,8 +872,65 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
                       </div>
                     );
                   })}
+                  {canAddSets &&
+                    [...new Set(block.exerciseIds)].map((exId) => {
+                      const ex = exMap.get(exId);
+                      if (!ex || lastBlockId(selectedSession, exId) !== block.id) return null;
+                      if (addingExerciseId === exId) return addSetForm(selectedSession, ex);
+                      return (
+                        <button
+                          key={exId}
+                          type="button"
+                          className="btn btn-sm btn-glass btn-full"
+                          style={{ minHeight: 44, whiteSpace: 'normal' }}
+                          aria-label={pr.addSetTo(ex.name)}
+                          onClick={() => {
+                            setEditingSetId(null);
+                            setPickingExercise(false);
+                            setAddingExerciseId(exId);
+                          }}
+                        >
+                          <Plus size={16} />{' '}
+                          {block.mode === 'circuit' ? pr.addSetTo(ex.name) : pr.addSet}
+                        </button>
+                      );
+                    })}
                 </div>
               ))}
+
+              {/* Un ejercicio que no estaba en la sesión */}
+              {canAddSets && addingExercise && !lastBlockId(selectedSession, addingExercise.id) && (
+                <div className="glass-soft" style={{ padding: '10px 12px' }}>
+                  {addSetForm(selectedSession, addingExercise)}
+                </div>
+              )}
+              {canAddSets &&
+                (pickingExercise ? (
+                  <div className="glass-soft" style={{ padding: '10px 12px' }}>
+                    <ExercisePicker
+                      language={lang}
+                      exercises={state.exercises}
+                      onPick={(id) => {
+                        setPickingExercise(false);
+                        setAddingExerciseId(id);
+                      }}
+                      onCancel={() => setPickingExercise(false)}
+                    />
+                  </div>
+                ) : (
+                  !addingExerciseId && (
+                    <button
+                      type="button"
+                      className="btn btn-glass btn-full"
+                      onClick={() => {
+                        setEditingSetId(null);
+                        setPickingExercise(true);
+                      }}
+                    >
+                      <Plus size={18} /> {pr.addExercise}
+                    </button>
+                  )
+                ))}
             </div>
           </div>
         )}
@@ -805,9 +959,9 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
           <input
             ref={fileInputRef}
             type="file"
-            accept="application/json"
+            accept=".json,application/json"
             style={{ display: 'none' }}
-            onChange={handleFileImport}
+            onChange={(e) => void handleFileImport(e)}
           />
           <button
             type="button"

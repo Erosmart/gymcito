@@ -142,7 +142,8 @@ export function recommendSplit(input: {
   if (days <= 2) {
     recommended = 'full_body';
     reason = 'few_days';
-    alternatives = ['upper_lower'];
+    // Con un solo día, superior / inferior dejaría las piernas sin entrenar.
+    alternatives = days === 1 ? [] : ['upper_lower'];
   } else if (days === 3) {
     if (newer || input.goal === 'health' || input.goal === 'lose_fat') {
       recommended = 'full_body';

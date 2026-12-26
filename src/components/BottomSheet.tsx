@@ -2,6 +2,11 @@ import React, { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 import { useBackToClose } from '../hooks/useBackToClose';
 
+/** Hojas abiertas, de abajo hacia arriba: el teclado le habla solo a la de más arriba. */
+const openPanels: HTMLElement[] = [];
+
+const FOCUSABLE = 'button, a[href], input, select, textarea, [tabindex="0"]';
+
 interface BottomSheetProps {
   open: boolean;
   title: string;
@@ -24,19 +29,36 @@ export function BottomSheet({
   const panelRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    const panel = panelRef.current;
+    if (!open || !panel) return;
     // El foco entra a la hoja y al cerrar vuelve a donde estaba (teclado y lector de pantalla).
     const before = document.activeElement as HTMLElement | null;
-    if (!panelRef.current?.contains(before)) panelRef.current?.focus({ preventScroll: true });
-    const prevOverflow = document.body.style.overflow;
+    if (!panel.contains(before)) panel.focus({ preventScroll: true });
+    openPanels.push(panel);
     document.body.style.overflow = 'hidden';
 
     const onKey = (e: KeyboardEvent) => {
+      if (openPanels[openPanels.length - 1] !== panel) return;
       if (e.key === 'Escape') onCloseRef.current();
+      if (e.key !== 'Tab') return;
+      // Tab da la vuelta dentro de la hoja en vez de irse a la pantalla de atrás.
+      const items = [...panel.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+        (el) => !el.hasAttribute('disabled') && el.offsetParent !== null
+      );
+      if (items.length === 0) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement;
+      const outside = !panel.contains(active);
+      if (e.shiftKey ? outside || active === first || active === panel : outside || active === last) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => {
-      document.body.style.overflow = prevOverflow;
+      openPanels.splice(openPanels.indexOf(panel), 1);
+      if (openPanels.length === 0) document.body.style.overflow = '';
       window.removeEventListener('keydown', onKey);
       before?.focus?.({ preventScroll: true });
     };

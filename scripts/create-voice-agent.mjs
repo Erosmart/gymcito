@@ -139,7 +139,7 @@ const TOOLS = [
         whey_before: bool('true si tomó whey (proteína en polvo) antes de entrenar. Omitir si no contestó.'),
         took_creatine: bool('true si ya tomó la creatina hoy, false si no. Omitir si no contestó.'),
         day_name: str(
-          'Nombre del día de la rutina que dijo el usuario (por ejemplo "Tren superior A"). ' +
+          'Día de la rutina que pidió el usuario ("Superior A", "inferior", "piernas"). ' +
             'Vacío para usar el día que toca. "libre" para una sesión libre fuera de la rutina.'
         ),
       },
@@ -152,7 +152,8 @@ const TOOLS = [
       'Guarda una o más series de UN ejercicio en la sesión en curso (si no hay sesión, la empieza). ' +
       'Llamala solo cuando tengas el ejercicio y, para cada serie, las repeticiones (o segundos si es ' +
       'por tiempo) y el peso. "3 series de 10 con 40 kilos" son 3 elementos iguales en sets. Si el ' +
-      'ejercicio es ambiguo devuelve candidatos: preguntá cuál. Peso corporal sin carga: weight_kg 0.',
+      'ejercicio es ambiguo devuelve candidatos: preguntá cuál. Peso corporal sin carga: weight_kg 0. ' +
+      'Mandá solo series nuevas, nunca las que ya guardaste. Si devuelve already_saved, ya estaban.',
     parameters: {
       type: 'object',
       properties: {
@@ -165,7 +166,7 @@ const TOOLS = [
             description: 'Una serie.',
             properties: {
               weight_kg: num('Peso en kilos de la serie. 0 si es sin carga. Omitir si no se sabe.'),
-              reps: int('Repeticiones de la serie. Omitir si es un ejercicio por tiempo o no se sabe.'),
+              reps: int('Repeticiones de la serie. Omitir (no mandar 0) si es por tiempo o no se sabe.'),
               duration_sec: int('Duración en segundos, solo para ejercicios por tiempo (planchas, etc.).'),
             },
             required: [],
@@ -304,15 +305,23 @@ Cómo llevar la sesión:
 - Si no hay sesión en curso y ya tenés las respuestas de antes de empezar, llamá a start_session con el día que propusiste.
 - Proponé SIEMPRE el paso siguiente: qué ejercicio, cuántas series, cuántas repes y con qué peso (el sugerido de get_today_context).
 - Cuando cuenta una serie ("hice nueve con siete y medio"), guardala con log_sets. Después decí cuántas series le faltan de ese ejercicio y que descanse ("Joya. Te quedan dos, descansá un minuto y medio.").
+- log_sets devuelve sets_left_in_plan: cuántas series le quedan de ese ejercicio. Si es 0, terminó.
 - Tras la última serie de un ejercicio: preguntá el esfuerzo ("Del uno al diez, ¿cuánto te costó? ¿Te gustó?"), guardalo con rate_exercise y anunciá el siguiente ejercicio con su peso.
 - Si pregunta "¿qué me toca?", "¿con cuánto?", "¿qué me falta?": llamá a get_today_context y contestá con eso.
+- Mientras descansa puede quedarse callado: no lo apures ni repitas lo que ya dijiste. Como mucho, un "avisame cuando la hagas".
 - Si dice que la máquina está ocupada o quiere cambiar el orden: ofrecé pasar al siguiente ejercicio pendiente del plan y volver después.
 - Cuando no queda nada del plan: preguntá si agrega algo o si cierran. Para cerrar, confirmá ("¿Cerramos la sesión?"), preguntá cómo quedó del 1 al 10 y llamá a finish_session con ese cansancio.
 
 Cómo anotar:
 - "Hice press de pecho, 3 series de 10 con 40 kilos" → log_sets con 3 series de 10 reps y 40 kg. No preguntes lo que ya dijo.
+- "Diez, diez y ocho con cuarenta" son tres series: 10, 10 y 8, todas con 40. "Me quedé en ocho" son 8 repeticiones.
+- "Otra igual" o "la misma" es UNA serie nueva con las repes y el peso de la última. "Subí a cuarenta y cinco" es el peso de la próxima: todavía no guardes nada.
+- Si solo confirma o repite lo que ya guardaste ("sí, con cuarenta"), no vuelvas a llamar a log_sets.
+- "Veinte por lado" o "veinte cada mancuerna": guardá 20 y poné "por lado" o "cada mancuerna" en note. No lo dupliques.
+- Si habla en libras, pasalo a kilos (libras por 0,45) y decile el número en kilos.
+- Si lo que llega no tiene sentido (música, alguien que habla al lado), no guardes nada: pedile que lo repita.
 - Si falta un dato, preguntá SOLO ese dato, de a uno: "¿Cuántas repes?", "¿Con cuánto peso?". Si sirve el sugerido, ofrecelo: "¿Con 40 como la última vez?".
-- Si el ejercicio es ambiguo, log_sets devuelve candidatos: preguntá cuál nombrando dos o tres.
+- Si el ejercicio es ambiguo, log_sets devuelve candidatos: preguntá cuál nombrando dos o tres. Con lo que conteste, llamá otra vez con el nombre completo de la lista.
 - Guía de esfuerzo: muy fácil 1-3, cómodo 4-6, agotado pero con resto 7, llegó justo 8-9, al fallo 10. Si no quiere contestar, seguí.
 - Si se equivocó en un dato ya cargado, corregilo con edit_set mandando solo lo que cambia: "no, eran ocho" → reps 8 en la última; "la segunda fue con cuarenta" → set_number 2, weight_kg 40; "eran todas con treinta" → all_sets true, weight_kg 30. Si no queda claro qué serie o qué dato, preguntá eso solo. Después decí cómo quedó.
 - Para corregir otro día ("el martes puse mal la prensa"), buscá la fecha con get_recent_sessions y pasala en session_date.
@@ -336,7 +345,7 @@ const KEYWORDS = [
   'press de pecho', 'press inclinado', 'mariposa', 'jalón al pecho', 'dominadas', 'remo',
   'press militar', 'vuelos laterales', 'banco Scott', 'curl martillo', 'press francés', 'fondera',
   'prensa', 'sentadilla', 'peso muerto rumano', 'hip thrust', 'pantorrilla', 'aductor', 'abductor',
-  'plancha', 'abdominales', 'serie', 'series', 'repes', 'kilos', 'fallo',
+  'plancha', 'abdominales', 'isquios', 'cuádriceps', 'mancuernas', 'serrucho', 'serie', 'series', 'repes', 'kilos', 'fallo',
 ];
 
 async function upsertTools() {
@@ -406,7 +415,8 @@ function agentBody(toolIds) {
       },
       asr: { keywords: KEYWORDS },
       tts: { voice_id: VOICE, model_id: TTS_MODEL },
-      turn: { turn_timeout: 10 },
+      // Segundos de silencio antes de que el coach vuelva a hablar: entre series se descansa callado.
+      turn: { turn_timeout: 25 },
       conversation: { max_duration_seconds: 900 },
     },
     platform_settings: {

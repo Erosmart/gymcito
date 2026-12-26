@@ -20,3 +20,40 @@
   color: var(--success, #4ade80);
   font-size: 0.86rem;
 }
+
+/* En pantallas angostas el texto de un botón baja de renglón en vez de salirse. */
+.onboarding-card > .btn {
+  white-space: normal;
+}
+
+.auth-password {
+  position: relative;
+}
+
+.auth-password .input {
+  padding-right: 50px;
+}
+
+/* Edge trae su propio ojo: se deja solo el nuestro. */
+.auth-password .input::-ms-reveal {
+  display: none;
+}
+
+.auth-password-toggle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 46px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+}
+
+.auth-link {
+  min-height: 44px;
+  font-size: 0.92rem;
+  font-weight: 500;
+  color: var(--accent-primary);
+}

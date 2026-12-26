@@ -1,18 +1,19 @@
 import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
-import { Loader2, Pause, Play, Rotate3d } from 'lucide-react';
+import { Loader2, Pause, Play, Rotate3d, RotateCcw } from 'lucide-react';
 import type { AppLanguage } from '../types/gym';
+import { CUES_EN } from './cues.en';
 import { DEMOS } from './demos';
 import { loadHuman } from './figure';
 import { Stage } from './stage';
 
 const COPY = {
   es: {
-    loading: 'Cargando la demostración…', error: 'No se pudo cargar la demostración 3D. Los pasos están abajo.', play: 'Reproducir', pause: 'Pausar',
+    loading: 'Cargando la demostración…', error: 'No se pudo cargar la demostración 3D. Los pasos están abajo.', retry: 'Reintentar', play: 'Reproducir', pause: 'Pausar',
     slow: 'Lento', views: ['Ideal', 'Frente', 'Costado', 'Espalda'], scrub: 'Punto del movimiento', main: 'Músculo principal', help: 'Ayudan', drag: 'Arrastrá para girar', view: 'Vista',
     aria: (n: string) => `Demostración 3D de ${n}`,
   },
   en: {
-    loading: 'Loading demo…', error: 'The 3D demo could not load. The steps are below.', play: 'Play', pause: 'Pause',
+    loading: 'Loading demo…', error: 'The 3D demo could not load. The steps are below.', retry: 'Try again', play: 'Play', pause: 'Pause',
     slow: 'Slow', views: ['Best', 'Front', 'Side', 'Back'], scrub: 'Point in the movement', main: 'Main muscle', help: 'Assisting', drag: 'Drag to rotate', view: 'View',
     aria: (n: string) => `3D demo of ${n}`,
   },
@@ -37,6 +38,7 @@ export default function ExerciseDemo({ id, name, language }: { id: string; name:
   const [slow, setSlow] = useState(false);
   const [view, setView] = useState(0);
   const [cue, setCue] = useState('');
+  const [attempt, setAttempt] = useState(0);
   const sliderRef = useRef<HTMLInputElement>(null);
   const drag = useRef<{ x: number; y: number } | null>(null);
   playingRef.current = playing;
@@ -57,6 +59,13 @@ export default function ExerciseDemo({ id, name, language }: { id: string; name:
         if (!alive || !holderRef.current || !boxRef.current) return;
         // Un canvas nuevo por montaje: al cerrar se libera el contexto gráfico (los celulares permiten pocos).
         const canvas = document.createElement('canvas');
+        // El celular puede quitarle la memoria gráfica a la página y devolvérsela después.
+        canvas.addEventListener('webglcontextlost', () => { if (alive) setStatus('error'); });
+        canvas.addEventListener('webglcontextrestored', () => {
+          if (!alive) return;
+          dirty.current = true;
+          setStatus('ready');
+        });
         holderRef.current.replaceChildren(canvas);
         stage = new Stage(canvas, human);
         stageRef.current = stage;
@@ -74,6 +83,8 @@ export default function ExerciseDemo({ id, name, language }: { id: string; name:
         let shown = '';
         const loop = (now: number) => {
           raf = requestAnimationFrame(loop);
+          // En pantallas de 120 Hz alcanza con 60 cuadros por segundo: gasta la mitad de batería.
+          if (now - last < 10) return;
           const dt = Math.max(0, Math.min(0.05, (now - last) / 1000));
           last = now;
           if (!visible || (!playingRef.current && !dirty.current)) return;
@@ -100,7 +111,7 @@ export default function ExerciseDemo({ id, name, language }: { id: string; name:
       stage?.dispose();
       stageRef.current = null;
     };
-  }, [demo]);
+  }, [demo, attempt]);
 
   const pickView = (i: number) => {
     setView(i);
@@ -124,22 +135,32 @@ export default function ExerciseDemo({ id, name, language }: { id: string; name:
     dirty.current = true;
   };
 
+  const cueText = language === 'es' ? cue : CUES_EN[cue];
+
   return (
     <div className="demo3d">
       <div
         className="demo3d-stage"
         ref={boxRef}
-        onPointerDown={(e) => { drag.current = { x: e.clientX, y: e.clientY }; e.currentTarget.setPointerCapture(e.pointerId); }}
+        onPointerDown={(e) => {
+          if (status !== 'ready') return;
+          drag.current = { x: e.clientX, y: e.clientY }; e.currentTarget.setPointerCapture(e.pointerId);
+        }}
         onPointerMove={onMove}
         onPointerUp={() => { drag.current = null; }}
         onPointerCancel={() => { drag.current = null; }}
       >
         <div className="demo3d-canvas" ref={holderRef} role="img" aria-label={c.aria(name)} />
         {status === 'loading' && <div className="demo3d-msg" role="status"><Loader2 size={20} className="auth-spin" /> {c.loading}</div>}
-        {status === 'error' && <div className="demo3d-msg" role="alert">{c.error}</div>}
+        {status === 'error' && (
+          <div className="demo3d-msg demo3d-failed">
+            <span role="alert">{c.error}</span>
+            <button type="button" className="btn btn-glass" onClick={() => setAttempt((n) => n + 1)}><RotateCcw size={16} aria-hidden="true" /> {c.retry}</button>
+          </div>
+        )}
         {status === 'ready' && (
           <>
-            {language === 'es' && <div className="demo3d-cue">{cue}</div>}
+            {cueText && <div className="demo3d-cue">{cueText}</div>}
             <div className="demo3d-hint"><Rotate3d size={13} /> {c.drag}</div>
           </>
         )}

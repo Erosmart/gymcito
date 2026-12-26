@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
   Check,
@@ -21,7 +21,7 @@ import type { GymStore } from '../store/useGymStore';
 import { StudyUpload } from '../studies/StudyUpload';
 import { STUDY_COPY } from '../studies/copy';
 import { saveStudy } from '../studies/saveStudy';
-import type { AppLanguage, BodyPhoto } from '../types/gym';
+import type { AppLanguage, BodyMeasurement, BodyPhoto } from '../types/gym';
 import {
   formatDateShort,
   formatNumber,
@@ -46,6 +46,60 @@ function parseReferenceKg(ref: string | undefined): number | undefined {
   return Number.isFinite(n) ? n : undefined;
 }
 
+type PerimeterKey =
+  | 'brazoRelajado'
+  | 'brazoTension'
+  | 'cintura'
+  | 'cadera'
+  | 'musloMaximo'
+  | 'musloMedio'
+  | 'pantorrilla';
+
+const PERIMETER_KEYS: PerimeterKey[] = [
+  'brazoRelajado',
+  'brazoTension',
+  'cintura',
+  'cadera',
+  'musloMaximo',
+  'musloMedio',
+  'pantorrilla',
+];
+
+const NO_PERIMETERS: Record<PerimeterKey, string> = {
+  brazoRelajado: '',
+  brazoTension: '',
+  cintura: '',
+  cadera: '',
+  musloMaximo: '',
+  musloMedio: '',
+  pantorrilla: '',
+};
+
+/** Las fotos hacen pesado el registro: primero las últimas y el resto a pedido. */
+const LOG_LIMIT = 6;
+
+/** '' → null; número con coma o punto → número; si no, 'invalid'. */
+function parseOpt(raw: string): number | null | 'invalid' {
+  const clean = raw.trim().replace(',', '.');
+  if (!clean) return null;
+  const n = Number(clean);
+  return Number.isFinite(n) ? Math.round(n * 100) / 100 : 'invalid';
+}
+
+/** ¿Entra esto en localStorage? Si se llena, deja de guardarse todo lo demás. */
+function hasRoomFor(text: string): boolean {
+  const key = 'gymcito_photo_probe';
+  try {
+    localStorage.setItem(key, text);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    localStorage.removeItem(key);
+  }
+}
+
+/** Achica la foto. Si el navegador no la puede abrir, falla: el original pesaría demasiado. */
 function compressImageFile(file: File, maxDim = 960, quality = 0.72): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -53,7 +107,7 @@ function compressImageFile(file: File, maxDim = 960, quality = 0.72): Promise<st
     reader.onload = () => {
       const rawUrl = String(reader.result ?? '');
       const img = new Image();
-      img.onerror = () => resolve(rawUrl);
+      img.onerror = () => reject(new Error('decode_error'));
       img.onload = () => {
         try {
           const ratio = Math.min(1, maxDim / Math.max(img.width, img.height));
@@ -64,13 +118,13 @@ function compressImageFile(file: File, maxDim = 960, quality = 0.72): Promise<st
           canvas.height = h;
           const ctx = canvas.getContext('2d');
           if (!ctx) {
-            resolve(rawUrl);
+            reject(new Error('canvas_error'));
             return;
           }
           ctx.drawImage(img, 0, 0, w, h);
           resolve(canvas.toDataURL('image/jpeg', quality));
         } catch {
-          resolve(rawUrl);
+          reject(new Error('canvas_error'));
         }
       };
       img.src = rawUrl;
@@ -109,70 +163,77 @@ export function CuerpoScreen({ store, language, studyAvailable = false, guest = 
   const [showProtocol, setShowProtocol] = useState(false);
   const [showAnthro2023, setShowAnthro2023] = useState(false);
   const [showNutrition2023, setShowNutrition2023] = useState(false);
-  const [lightboxPhoto, setLightboxPhoto] = useState<BodyPhoto | null>(null);
+  const [showAllLog, setShowAllLog] = useState(false);
+  const [lightbox, setLightbox] = useState<{ photo: BodyPhoto; measurementId: string } | null>(null);
+  const lightboxPhoto = lightbox?.photo ?? null;
 
-  useBackToClose(lightboxPhoto !== null, () => setLightboxPhoto(null));
+  useBackToClose(lightboxPhoto !== null, () => setLightbox(null));
+  useEffect(() => {
+    if (!lightbox) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setLightbox(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [lightbox]);
 
   // Form state for new body measurement
   const [date, setDate] = useState(getTodayISO());
   const [weightKg, setWeightKg] = useState('');
-  const [brazoRelajado, setBrazoRelajado] = useState('');
-  const [brazoTension, setBrazoTension] = useState('');
-  const [cintura, setCintura] = useState('');
-  const [cadera, setCadera] = useState('');
-  const [musloMaximo, setMusloMaximo] = useState('');
-  const [musloMedio, setMusloMedio] = useState('');
-  const [pantorrilla, setPantorrilla] = useState('');
+  const [perimeters, setPerimeters] = useState(NO_PERIMETERS);
   const [fasting, setFasting] = useState(true);
   const [morning, setMorning] = useState(true);
   const [afterBathroom, setAfterBathroom] = useState(true);
   const [noWorkout, setNoWorkout] = useState(true);
   const [notes, setNotes] = useState('');
   const [photos, setPhotos] = useState<BodyPhoto[]>([]);
-  const [photoError, setPhotoError] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const perimeterLabels: Record<PerimeterKey, string> = {
+    brazoRelajado: cu.armRelaxedFull,
+    brazoTension: cu.armFlexedFull,
+    cintura: cu.waist,
+    cadera: cu.hip,
+    musloMaximo: cu.thighMaxFull,
+    musloMedio: cu.thighMid,
+    pantorrilla: cu.calf,
+  };
 
   const sortedMeasurements = useMemo(
     () => [...state.measurements].sort((a, b) => b.date.localeCompare(a.date)),
     [state.measurements]
   );
 
-  const baseline2023 = useMemo(
-    () =>
-      sortedMeasurements.find((m) => m.date === '2023-01-11') ??
-      sortedMeasurements[sortedMeasurements.length - 1],
+  const weighted = useMemo(
+    () => sortedMeasurements.filter((m) => typeof m.weightKg === 'number'),
     [sortedMeasurements]
   );
+  const latestWithWeight = weighted[0] as BodyMeasurement | undefined;
+  const firstWithWeight = weighted.length > 1 ? weighted[weighted.length - 1] : undefined;
+  const weightDelta =
+    latestWithWeight?.weightKg && firstWithWeight?.weightKg
+      ? Math.round((latestWithWeight.weightKg - firstWithWeight.weightKg) * 10) / 10
+      : null;
 
-  const latestWithWeight = useMemo(
-    () => sortedMeasurements.find((m) => m.weightKg !== null) ?? sortedMeasurements[0],
+  const withPerimeters = useMemo(
+    () => sortedMeasurements.filter((m) => PERIMETER_KEYS.some((k) => m[k])),
     [sortedMeasurements]
   );
+  const hasPerimeters = withPerimeters.length > 0;
 
-  const latestWithPerimeters = useMemo(
-    () =>
-      sortedMeasurements.find(
-        (m) =>
-          m.brazoRelajado ||
-          m.brazoTension ||
-          m.cintura ||
-          m.cadera ||
-          m.musloMaximo ||
-          m.musloMedio ||
-          m.pantorrilla
-      ) ?? sortedMeasurements[0],
-    [sortedMeasurements]
-  );
-
-  const hasPerimeters = Boolean(
-    latestWithPerimeters &&
-      (latestWithPerimeters.brazoRelajado ||
-        latestWithPerimeters.brazoTension ||
-        latestWithPerimeters.cintura ||
-        latestWithPerimeters.cadera ||
-        latestWithPerimeters.musloMaximo ||
-        latestWithPerimeters.musloMedio ||
-        latestWithPerimeters.pantorrilla)
-  );
+  /**
+   * Primera y última vez que se anotó cada medida, por separado: una medición con solo el peso o
+   * solo la cintura no borra la comparación de las demás.
+   */
+  const firstAndLast = (pick: (m: BodyMeasurement) => number | null | undefined) => {
+    const values = withPerimeters.map(pick).filter((v): v is number => typeof v === 'number' && v > 0);
+    return {
+      first: values.length > 1 ? values[values.length - 1] : null,
+      latest: values.length > 0 ? values[0] : null,
+    };
+  };
 
   const weeklyWeight = useMemo(
     () => getWeeklyWeightAverage(state.measurements),
@@ -200,67 +261,71 @@ export function CuerpoScreen({ store, language, studyAvailable = false, guest = 
   const todayCreatine = creatineLogs.find((c) => c.date === todayIso);
   const recentCreatine = [...creatineLogs].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 7);
 
-  const parseOpt = (val: string): number | null => {
-    const clean = val.trim().replace(',', '.');
-    if (!clean) return null;
-    const n = Number(clean);
-    return Number.isNaN(n) ? null : n;
-  };
+  const hasAnyFieldFilled =
+    weightKg.trim() !== '' ||
+    PERIMETER_KEYS.some((k) => perimeters[k].trim() !== '') ||
+    photos.length > 0;
 
-  const hasAnyFieldFilled = useMemo(() => {
-    return (
-      parseOpt(weightKg) !== null ||
-      parseOpt(brazoRelajado) !== null ||
-      parseOpt(brazoTension) !== null ||
-      parseOpt(cintura) !== null ||
-      parseOpt(cadera) !== null ||
-      parseOpt(musloMaximo) !== null ||
-      parseOpt(musloMedio) !== null ||
-      parseOpt(pantorrilla) !== null ||
-      photos.length > 0
-    );
-  }, [
-    weightKg,
-    brazoRelajado,
-    brazoTension,
-    cintura,
-    cadera,
-    musloMaximo,
-    musloMedio,
-    pantorrilla,
-    photos.length,
-  ]);
+  const openAddSheet = () => {
+    // Si no quedó nada a medio cargar, la fecha vuelve a ser la de hoy.
+    if (!hasAnyFieldFilled) setDate(getTodayISO());
+    setFormError(null);
+    setPhotoError(null);
+    setShowAddSheet(true);
+  };
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    setPhotoError(false);
+    setPhotoError(null);
+    setPhotoBusy(true);
     try {
       const dataUrl = await compressImageFile(file);
-      if (dataUrl) {
+      if (hasRoomFor([...photos.map((p) => p.dataUrl), dataUrl].join(''))) {
         setPhotos((prev) => [...prev, { id: uid('ph'), label: file.name, dataUrl }]);
       } else {
-        setPhotoError(true);
+        setPhotoError(cu.photoNoSpace);
       }
     } catch {
-      setPhotoError(true);
+      setPhotoError(cu.photoError);
+    } finally {
+      setPhotoBusy(false);
     }
-    e.target.value = '';
+  };
+
+  /** Borra una sola foto; la medición sigue con el resto de sus datos. */
+  const handleDeletePhoto = () => {
+    if (!lightbox || !window.confirm(cu.deletePhotoConfirm)) return;
+    store.deleteMeasurementPhoto(lightbox.measurementId, lightbox.photo.id);
+    setLightbox(null);
   };
 
   const handleSaveMeasurement = () => {
-    if (!hasAnyFieldFilled) return;
+    if (!hasAnyFieldFilled || photoBusy) return;
+    if (!date || date > getTodayISO()) {
+      setFormError(cu.errDate);
+      return;
+    }
+    const weight = parseOpt(weightKg);
+    if (weight === 'invalid' || (weight !== null && (weight < 30 || weight > 250))) {
+      setFormError(t.perfil.errWeight);
+      return;
+    }
+    const values: Partial<Record<PerimeterKey, number | null>> = {};
+    for (const key of PERIMETER_KEYS) {
+      const v = parseOpt(perimeters[key]);
+      if (v === 'invalid' || (v !== null && (v < 10 || v > 250))) {
+        setFormError(cu.errPerimeter(perimeterLabels[key]));
+        return;
+      }
+      values[key] = v;
+    }
 
     store.addMeasurement({
       date,
-      weightKg: parseOpt(weightKg),
-      brazoRelajado: parseOpt(brazoRelajado),
-      brazoTension: parseOpt(brazoTension),
-      cintura: parseOpt(cintura),
-      cadera: parseOpt(cadera),
-      musloMaximo: parseOpt(musloMaximo),
-      musloMedio: parseOpt(musloMedio),
-      pantorrilla: parseOpt(pantorrilla),
+      weightKg: weight,
+      ...values,
       conditions: {
         fasting,
         morning,
@@ -273,33 +338,51 @@ export function CuerpoScreen({ store, language, studyAvailable = false, guest = 
       photos: photos.length > 0 ? photos : undefined,
     });
 
+    // Si es el peso más nuevo, también es el del perfil (igual que al anotarlo desde ahí).
+    if (weight !== null && date >= (latestWithWeight?.date ?? '')) {
+      store.updateProfile({ weightKg: weight });
+    }
+
     setWeightKg('');
-    setBrazoRelajado('');
-    setBrazoTension('');
-    setCintura('');
-    setCadera('');
-    setMusloMaximo('');
-    setMusloMedio('');
-    setPantorrilla('');
+    setPerimeters(NO_PERIMETERS);
     setNotes('');
     setPhotos([]);
-    setPhotoError(false);
+    setPhotoError(null);
+    setFormError(null);
     setShowAddSheet(false);
   };
 
-  const baseArmDiff =
-    baseline2023?.brazoTension && baseline2023?.brazoRelajado
-      ? Math.round((baseline2023.brazoTension - baseline2023.brazoRelajado) * 10) / 10
-      : null;
-  const latestArmDiff =
-    latestWithPerimeters?.brazoTension && latestWithPerimeters?.brazoRelajado
-      ? Math.round((latestWithPerimeters.brazoTension - latestWithPerimeters.brazoRelajado) * 10) /
-        10
-      : null;
+  const armDiff = firstAndLast((m) =>
+    m.brazoTension && m.brazoRelajado
+      ? Math.round((m.brazoTension - m.brazoRelajado) * 10) / 10
+      : null
+  );
+  const waistToConfirm = withPerimeters.find((m) => m.cintura)?.conditions.toConfirm;
+  const perimeterRows: {
+    label: string;
+    values: { first: number | null; latest: number | null };
+    reference: string;
+    computed?: boolean;
+    mark?: string;
+  }[] = [
+    { label: cu.armRelaxed, values: firstAndLast((m) => m.brazoRelajado), reference: '—' },
+    { label: cu.armFlexed, values: firstAndLast((m) => m.brazoTension), reference: cu.armDiffRef },
+    { label: cu.armDiff, values: armDiff, reference: PERIMETER_REFERENCES.brazoDiff, computed: true },
+    {
+      label: cu.waist,
+      values: firstAndLast((m) => m.cintura),
+      reference: PERIMETER_REFERENCES.cintura,
+      mark: waistToConfirm ? '*' : '',
+    },
+    { label: cu.hip, values: firstAndLast((m) => m.cadera), reference: PERIMETER_REFERENCES.cadera },
+    { label: cu.thighMax, values: firstAndLast((m) => m.musloMaximo), reference: PERIMETER_REFERENCES.musloMaximo },
+    { label: cu.thighMid, values: firstAndLast((m) => m.musloMedio), reference: PERIMETER_REFERENCES.musloMedio },
+    { label: cu.calf, values: firstAndLast((m) => m.pantorrilla), reference: PERIMETER_REFERENCES.pantorrilla },
+  ];
 
   return (
     <div className="stack-md">
-      <div className="screen-header">
+      <div className="screen-header" style={{ flexWrap: 'wrap' }}>
         <div>
           <h1 className="screen-title">{cu.title}</h1>
           <p className="screen-subtitle">{cu.subtitle}</p>
@@ -318,7 +401,7 @@ export function CuerpoScreen({ store, language, studyAvailable = false, guest = 
           <button
             type="button"
             className="btn btn-sm btn-primary"
-            onClick={() => setShowAddSheet(true)}
+            onClick={openAddSheet}
           >
             <Plus size={15} /> {cu.measure}
           </button>
@@ -448,15 +531,12 @@ export function CuerpoScreen({ store, language, studyAvailable = false, guest = 
           </div>
           <div className="solid-metric-box">
             <span className="font-bold" style={{ fontSize: 21 }}>
-              {latestWithWeight?.weightKg && baseline2023?.weightKg
-                ? `${latestWithWeight.weightKg - baseline2023.weightKg > 0 ? '+' : ''}${formatNumber(
-                    latestWithWeight.weightKg - baseline2023.weightKg,
-                    lang
-                  )}`
+              {weightDelta !== null
+                ? `${weightDelta > 0 ? '+' : ''}${formatNumber(weightDelta, lang)}`
                 : '—'}
             </span>
             <span className="solid-unit">
-              {baseline2023 ? cu.vsBase(baseline2023.date.slice(0, 4)) : `${cu.thChange} (kg)`}
+              {firstWithWeight ? cu.vsBase(formatDateShort(firstWithWeight.date)) : `${cu.thChange} (kg)`}
             </span>
           </div>
         </div>
@@ -477,7 +557,19 @@ export function CuerpoScreen({ store, language, studyAvailable = false, guest = 
               : undefined
           }
           emptyText={t.common.noChartData}
+          language={lang}
+          ariaLabel={
+            latestWithWeight
+              ? `${cu.bodyWeight}: ${[firstWithWeight, latestWithWeight]
+                  .filter((m): m is BodyMeasurement => m !== undefined)
+                  .map((m) => `${formatDateShort(m.date)} ${fmtNum(m.weightKg, ' kg')}`)
+                  .join(' → ')}`
+              : undefined
+          }
         />
+        {weightChartPoints.length === 1 && (
+          <p className="text-xs text-muted" style={{ margin: 0 }}>{t.progreso.onePoint}</p>
+        )}
       </div>
 
       </div>
@@ -489,9 +581,12 @@ export function CuerpoScreen({ store, language, studyAvailable = false, guest = 
             <Ruler size={18} color="var(--accent-secondary)" />
             <span className="font-bold">{cu.perimeters}</span>
           </div>
-          {hasPerimeters && baseline2023 && latestWithPerimeters && (
+          {hasPerimeters && (
             <span className="text-xs text-muted">
-              {formatDateShort(baseline2023.date)} vs {formatDateShort(latestWithPerimeters.date)}
+              {withPerimeters.length > 1
+                ? `${formatDateShort(withPerimeters[withPerimeters.length - 1].date)} → `
+                : ''}
+              {formatDateShort(withPerimeters[0].date)}
             </span>
           )}
         </div>
@@ -503,74 +598,28 @@ export function CuerpoScreen({ store, language, studyAvailable = false, guest = 
           <thead>
             <tr>
               <th>{cu.thMeasure}</th>
-              <th>{baseline2023 ? baseline2023.date.slice(0, 4) : referenceYear}</th>
+              <th>{cu.thFirst}</th>
               <th>{cu.thLatest}</th>
               <th>{cu.thChange}</th>
               {!isDemoReference && <th>{cu.thRef}</th>}
             </tr>
           </thead>
           <tbody>
-            <tr>
-              <td>{cu.armRelaxed}</td>
-              <td>{fmtNum(baseline2023?.brazoRelajado)}</td>
-              <td className="font-bold">{fmtNum(latestWithPerimeters?.brazoRelajado)}</td>
-              <td>{fmtDelta(latestWithPerimeters?.brazoRelajado, baseline2023?.brazoRelajado)}</td>
-              {!isDemoReference && <td className="text-muted">—</td>}
-            </tr>
-            <tr>
-              <td>{cu.armFlexed}</td>
-              <td>{fmtNum(baseline2023?.brazoTension)}</td>
-              <td className="font-bold">{fmtNum(latestWithPerimeters?.brazoTension)}</td>
-              <td>{fmtDelta(latestWithPerimeters?.brazoTension, baseline2023?.brazoTension)}</td>
-              {!isDemoReference && <td className="text-muted">{cu.armDiffRef}</td>}
-            </tr>
-            <tr>
-              <td className="text-muted">{cu.armDiff}</td>
-              <td>{fmtNum(baseArmDiff)}</td>
-              <td className="font-bold" style={{ color: 'var(--accent-primary)' }}>
-                {fmtNum(latestArmDiff)}
-              </td>
-              <td>{fmtDelta(latestArmDiff, baseArmDiff)}</td>
-              {!isDemoReference && <td className="text-muted">{PERIMETER_REFERENCES.brazoDiff}</td>}
-            </tr>
-            <tr>
-              <td>{cu.waist}</td>
-              <td>{fmtNum(baseline2023?.cintura)}</td>
-              <td className="font-bold">
-                {fmtNum(latestWithPerimeters?.cintura)}
-                {latestWithPerimeters?.conditions.toConfirm ? '*' : ''}
-              </td>
-              <td>{fmtDelta(latestWithPerimeters?.cintura, baseline2023?.cintura)}</td>
-              {!isDemoReference && <td className="text-muted">{PERIMETER_REFERENCES.cintura}</td>}
-            </tr>
-            <tr>
-              <td>{cu.hip}</td>
-              <td>{fmtNum(baseline2023?.cadera)}</td>
-              <td className="font-bold">{fmtNum(latestWithPerimeters?.cadera)}</td>
-              <td>{fmtDelta(latestWithPerimeters?.cadera, baseline2023?.cadera)}</td>
-              {!isDemoReference && <td className="text-muted">{PERIMETER_REFERENCES.cadera}</td>}
-            </tr>
-            <tr>
-              <td>{cu.thighMax}</td>
-              <td>{fmtNum(baseline2023?.musloMaximo)}</td>
-              <td className="font-bold">{fmtNum(latestWithPerimeters?.musloMaximo)}</td>
-              <td>{fmtDelta(latestWithPerimeters?.musloMaximo, baseline2023?.musloMaximo)}</td>
-              {!isDemoReference && <td className="text-muted">{PERIMETER_REFERENCES.musloMaximo}</td>}
-            </tr>
-            <tr>
-              <td>{cu.thighMid}</td>
-              <td>{fmtNum(baseline2023?.musloMedio)}</td>
-              <td className="font-bold">{fmtNum(latestWithPerimeters?.musloMedio)}</td>
-              <td>{fmtDelta(latestWithPerimeters?.musloMedio, baseline2023?.musloMedio)}</td>
-              {!isDemoReference && <td className="text-muted">{PERIMETER_REFERENCES.musloMedio}</td>}
-            </tr>
-            <tr>
-              <td>{cu.calf}</td>
-              <td>{fmtNum(baseline2023?.pantorrilla)}</td>
-              <td className="font-bold">{fmtNum(latestWithPerimeters?.pantorrilla)}</td>
-              <td>{fmtDelta(latestWithPerimeters?.pantorrilla, baseline2023?.pantorrilla)}</td>
-              {!isDemoReference && <td className="text-muted">{PERIMETER_REFERENCES.pantorrilla}</td>}
-            </tr>
+            {perimeterRows.map((row) => (
+              <tr key={row.label}>
+                <td className={row.computed ? 'text-muted' : undefined}>{row.label}</td>
+                <td>{fmtNum(row.values.first)}</td>
+                <td
+                  className="font-bold"
+                  style={row.computed ? { color: 'var(--accent-primary)' } : undefined}
+                >
+                  {fmtNum(row.values.latest)}
+                  {row.mark}
+                </td>
+                <td>{fmtDelta(row.values.latest, row.values.first)}</td>
+                {!isDemoReference && <td className="text-muted">{row.reference}</td>}
+              </tr>
+            ))}
           </tbody>
         </table>
         )}
@@ -580,7 +629,10 @@ export function CuerpoScreen({ store, language, studyAvailable = false, guest = 
       <div className="glass-card stack-sm">
         <div className="font-bold">{cu.log(sortedMeasurements.length)}</div>
         <div className="stack-xs">
-          {sortedMeasurements.map((m) => (
+          {sortedMeasurements.length === 0 && (
+            <p className="text-xs text-muted" style={{ margin: 0 }}>{cu.noMeasurements}</p>
+          )}
+          {(showAllLog ? sortedMeasurements : sortedMeasurements.slice(0, LOG_LIMIT)).map((m) => (
             <div key={m.id} className="glass-soft stack-xs" style={{ padding: '10px 12px' }}>
               <div className="row-between">
                 <div>
@@ -597,15 +649,15 @@ export function CuerpoScreen({ store, language, studyAvailable = false, guest = 
                     <button
                       type="button"
                       className="btn btn-sm btn-glass"
-                      style={{ minHeight: 30, padding: '4px 8px' }}
-                      aria-label={cu.deleteMeasurement}
+                      style={{ minHeight: 44, minWidth: 44, padding: 0 }}
+                      aria-label={`${cu.deleteMeasurement} ${formatDateShort(m.date)}`}
                       onClick={() => {
                         if (window.confirm(cu.deleteConfirm(formatDateShort(m.date)))) {
                           store.deleteMeasurement(m.id);
                         }
                       }}
                     >
-                      <Trash2 size={13} />
+                      <Trash2 size={16} />
                     </button>
                   )}
                 </div>
@@ -620,12 +672,14 @@ export function CuerpoScreen({ store, language, studyAvailable = false, guest = 
                     <button
                       key={ph.id}
                       type="button"
-                      onClick={() => setLightboxPhoto(ph)}
+                      onClick={() => setLightbox({ photo: ph, measurementId: m.id })}
                       aria-label={cu.viewPhoto(ph.label)}
                     >
                       <img
                         src={ph.dataUrl}
                         alt={ph.label}
+                        loading="lazy"
+                        decoding="async"
                         style={{
                           width: 72,
                           height: 72,
@@ -641,6 +695,16 @@ export function CuerpoScreen({ store, language, studyAvailable = false, guest = 
               )}
             </div>
           ))}
+          {sortedMeasurements.length > LOG_LIMIT && (
+            <button
+              type="button"
+              className="more-toggle"
+              aria-expanded={showAllLog}
+              onClick={() => setShowAllLog((v) => !v)}
+            >
+              {showAllLog ? t.progreso.showLess : cu.showAll(sortedMeasurements.length)}
+            </button>
+          )}
         </div>
       </div>
 
@@ -649,7 +713,8 @@ export function CuerpoScreen({ store, language, studyAvailable = false, guest = 
         <button
           type="button"
           className="row-between"
-          style={{ width: '100%' }}
+          style={{ width: '100%', minHeight: 44 }}
+          aria-expanded={showProtocol}
           onClick={() => setShowProtocol((v) => !v)}
         >
           <span className="row-center font-bold text-sm">
@@ -693,7 +758,8 @@ export function CuerpoScreen({ store, language, studyAvailable = false, guest = 
         <button
           type="button"
           className="row-between"
-          style={{ width: '100%' }}
+          style={{ width: '100%', minHeight: 44 }}
+          aria-expanded={showAnthro2023}
           onClick={() => setShowAnthro2023((v) => !v)}
         >
           <span className="row-center font-bold text-sm" style={{ textAlign: 'left' }}>
@@ -751,7 +817,8 @@ export function CuerpoScreen({ store, language, studyAvailable = false, guest = 
         <button
           type="button"
           className="row-between"
-          style={{ width: '100%' }}
+          style={{ width: '100%', minHeight: 44 }}
+          aria-expanded={showNutrition2023}
           onClick={() => setShowNutrition2023((v) => !v)}
         >
           <span className="row-center font-bold text-sm" style={{ textAlign: 'left' }}>
@@ -794,15 +861,17 @@ export function CuerpoScreen({ store, language, studyAvailable = false, guest = 
       {lightboxPhoto && (
         <div
           className="photo-lightbox"
-          onClick={() => setLightboxPhoto(null)}
+          onClick={() => setLightbox(null)}
           role="dialog"
           aria-modal="true"
+          aria-label={lightboxPhoto.label}
         >
           <button
             type="button"
             className="btn btn-sm btn-glass"
-            style={{ position: 'absolute', top: 18, right: 18 }}
-            onClick={() => setLightboxPhoto(null)}
+            style={{ position: 'absolute', top: 18, right: 18, minHeight: 44, minWidth: 44, padding: 0 }}
+            autoFocus
+            onClick={() => setLightbox(null)}
             aria-label={cu.closePhoto}
           >
             <X size={20} />
@@ -810,8 +879,19 @@ export function CuerpoScreen({ store, language, studyAvailable = false, guest = 
           <img
             src={lightboxPhoto.dataUrl}
             alt={lightboxPhoto.label}
-            style={{ maxWidth: '94vw', maxHeight: '84dvh', borderRadius: 16, objectFit: 'contain' }}
+            style={{ maxWidth: '94vw', maxHeight: '74dvh', borderRadius: 16, objectFit: 'contain' }}
           />
+          <button
+            type="button"
+            className="btn btn-danger"
+            style={{ position: 'absolute', bottom: 'calc(22px + env(safe-area-inset-bottom, 0px))' }}
+            onClick={(e) => {
+              e.stopPropagation();
+              handleDeletePhoto();
+            }}
+          >
+            <Trash2 size={16} /> {cu.deletePhoto}
+          </button>
         </div>
       )}
 
@@ -852,8 +932,12 @@ export function CuerpoScreen({ store, language, studyAvailable = false, guest = 
                 id="measurement-date"
                 type="date"
                 className="input"
+                max={getTodayISO()}
                 value={date}
-                onChange={(e) => setDate(e.target.value)}
+                onChange={(e) => {
+                  setDate(e.target.value);
+                  setFormError(null);
+                }}
               />
             </div>
             <div className="stack-xs">
@@ -866,7 +950,10 @@ export function CuerpoScreen({ store, language, studyAvailable = false, guest = 
                 className="input"
                 placeholder={cu.weightPlaceholder}
                 value={weightKg}
-                onChange={(e) => setWeightKg(e.target.value)}
+                onChange={(e) => {
+                  setWeightKg(e.target.value);
+                  setFormError(null);
+                }}
               />
             </div>
           </div>
@@ -915,90 +1002,61 @@ export function CuerpoScreen({ store, language, studyAvailable = false, guest = 
             {cu.perimetersOptional}
           </div>
           <div className="grid-2">
-            <input
-              inputMode="decimal"
-              className="input"
-              placeholder={cu.armRelaxedFull}
-              aria-label={cu.armRelaxedFull}
-              value={brazoRelajado}
-              onChange={(e) => setBrazoRelajado(e.target.value)}
-            />
-            <input
-              inputMode="decimal"
-              className="input"
-              placeholder={cu.armFlexedFull}
-              aria-label={cu.armFlexedFull}
-              value={brazoTension}
-              onChange={(e) => setBrazoTension(e.target.value)}
-            />
-            <input
-              inputMode="decimal"
-              className="input"
-              placeholder={cu.waist}
-              aria-label={cu.waist}
-              value={cintura}
-              onChange={(e) => setCintura(e.target.value)}
-            />
-            <input
-              inputMode="decimal"
-              className="input"
-              placeholder={cu.hip}
-              aria-label={cu.hip}
-              value={cadera}
-              onChange={(e) => setCadera(e.target.value)}
-            />
-            <input
-              inputMode="decimal"
-              className="input"
-              placeholder={cu.thighMaxFull}
-              aria-label={cu.thighMaxFull}
-              value={musloMaximo}
-              onChange={(e) => setMusloMaximo(e.target.value)}
-            />
-            <input
-              inputMode="decimal"
-              className="input"
-              placeholder={cu.thighMid}
-              aria-label={cu.thighMid}
-              value={musloMedio}
-              onChange={(e) => setMusloMedio(e.target.value)}
-            />
-            <input
-              inputMode="decimal"
-              className="input"
-              placeholder={cu.calf}
-              aria-label={cu.calf}
-              value={pantorrilla}
-              onChange={(e) => setPantorrilla(e.target.value)}
-            />
+            {PERIMETER_KEYS.map((key) => (
+              <label key={key} className="study-field">
+                <span>{perimeterLabels[key]}</span>
+                <input
+                  inputMode="decimal"
+                  className="input"
+                  value={perimeters[key]}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    setPerimeters((prev) => ({ ...prev, [key]: value }));
+                    setFormError(null);
+                  }}
+                />
+              </label>
+            ))}
           </div>
 
           <div className="stack-xs">
-            <label className="btn btn-sm btn-glass" style={{ cursor: 'pointer' }}>
+            <input
+              ref={photoInputRef}
+              type="file"
+              accept="image/*"
+              hidden
+              onChange={(e) => void handlePhotoUpload(e)}
+            />
+            <button
+              type="button"
+              className="btn btn-glass btn-full"
+              disabled={photoBusy}
+              onClick={() => photoInputRef.current?.click()}
+            >
               <Camera size={16} /> {cu.addPhoto}
-              <input
-                type="file"
-                accept="image/*"
-                style={{ display: 'none' }}
-                onChange={handlePhotoUpload}
-              />
-            </label>
+            </button>
+            <div className="text-xs text-muted">{guest ? cu.photoHintGuest : cu.photoHintAccount}</div>
             {photoError && (
               <div className="text-xs" role="alert" style={{ color: 'var(--danger)' }}>
-                {cu.photoError}
+                {photoError}
               </div>
             )}
             {photos.length > 0 && (
               <div className="chip-row">
                 {photos.map((ph) => (
-                  <span key={ph.id} className="badge badge-info">
-                    {cu.photoAttached}
+                  <span key={ph.id} className="glass-soft row-center" style={{ paddingLeft: 6 }}>
+                    <img
+                      src={ph.dataUrl}
+                      alt={cu.photoAttached}
+                      style={{ width: 44, height: 44, objectFit: 'cover', borderRadius: 8 }}
+                    />
                     <button
                       type="button"
+                      style={{ width: 44, height: 52 }}
                       onClick={() => setPhotos((prev) => prev.filter((p) => p.id !== ph.id))}
                       aria-label={cu.removePhoto}
                     >
-                      <X size={11} />
+                      <X size={16} />
                     </button>
                   </span>
                 ))}
@@ -1009,14 +1067,20 @@ export function CuerpoScreen({ store, language, studyAvailable = false, guest = 
           <textarea
             className="textarea"
             placeholder={cu.notesPlaceholder}
+            aria-label={cu.notesPlaceholder}
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
           />
 
+          {formError && (
+            <div className="text-sm" role="alert" style={{ color: 'var(--danger)' }}>
+              {formError}
+            </div>
+          )}
           <button
             type="button"
             className="btn btn-lg btn-primary btn-full"
-            disabled={!hasAnyFieldFilled}
+            disabled={!hasAnyFieldFilled || photoBusy}
             onClick={handleSaveMeasurement}
           >
             {hasAnyFieldFilled ? cu.save : cu.enterOne}

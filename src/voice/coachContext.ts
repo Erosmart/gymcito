@@ -34,7 +34,7 @@ export interface NextStep {
 }
 
 /** Última vez (startTime) que se terminó una sesión de ese día. Las cargadas por chat a veces solo traen el nombre. */
-function lastDoneAt(day: RoutineDay, finished: Session[]): string {
+export function lastDoneAt(day: RoutineDay, finished: Session[]): string {
   const name = day.name.toLowerCase();
   const hit = finished.find(
     (s) => s.routineDayId === day.id || (!s.routineDayId && s.routineDayName.toLowerCase().startsWith(name))

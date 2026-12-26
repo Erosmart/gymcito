@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Check } from 'lucide-react';
 import type {
   AppLanguage,
@@ -20,6 +20,7 @@ import {
   type DayKind,
 } from '../onboarding/plan';
 import { WeekStrip } from '../onboarding/WeekStrip';
+import { useBackToClose } from '../hooks/useBackToClose';
 import { StudyUpload } from '../studies/StudyUpload';
 import { STUDY_COPY } from '../studies/copy';
 import type { StudyResult } from '../studies/studyApi';
@@ -113,6 +114,20 @@ export function Onboarding({
   const [split, setSplit] = useState<SplitPreference | null>(profile.splitPreference ?? null);
   const chosenSplit = split ?? recommendation.recommended;
 
+  // Al cambiar de pregunta el foco va al título: el botón que lo tenía ya no existe.
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const viewKey = `${step}-${measureView}`;
+  const shownView = useRef(viewKey);
+  useEffect(() => {
+    if (shownView.current === viewKey) return;
+    shownView.current = viewKey;
+    cardRef.current?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });
+  }, [viewKey]);
+
+  useEffect(() => {
+    window.scrollTo?.({ top: 0 });
+  }, []);
+
   const goTo = (s: OnboardingStepId) => {
     setStep(s);
     setErrors({});
@@ -134,6 +149,8 @@ export function Onboarding({
     }
     goTo(ONBOARDING_STEPS[stepIndex - 1]);
   };
+  // El "atrás" del teléfono vuelve a la pregunta anterior en vez de salir de la app.
+  useBackToClose(mode === 'resume' || stepIndex > 0, back);
 
   const injuriesPatch = (): Partial<UserProfile> | null => {
     if (!injuries) return null;
@@ -149,6 +166,15 @@ export function Onboarding({
     if (name.trim() && name.trim() !== profile.name) patch.name = name.trim();
     if (injuriesDirty) Object.assign(patch, injuriesPatch() ?? {});
     if (Object.keys(patch).length > 0) onPatch(patch);
+    if (step === 'measures' && measureView === 'manual') {
+      const m = readMeasures();
+      // Los campos vienen precargados: solo cuenta lo que cambió.
+      const changed =
+        (typeof m.w === 'number' && m.w !== profile.weightKg) ||
+        (typeof m.h === 'number' && m.h !== profile.heightCm);
+      if (changed && !m.errors.weight && !m.errors.height) saveMeasures(m.w, m.h);
+    }
+    window.scrollTo?.({ top: 0 });
     onLater();
   };
 
@@ -189,15 +215,18 @@ export function Onboarding({
     next();
   };
 
-  const saveManualMeasures = (event: React.FormEvent) => {
-    event.preventDefault();
+  const readMeasures = () => {
     const w = parseOptionalNumber(weight);
-    const h = parseOptionalNumber(height);
-    const nextErrors: { weight?: string; height?: string } = {};
-    if (w === 'invalid' || (w !== null && (w < 30 || w > 250))) nextErrors.weight = t.measures.errWeight;
-    if (h === 'invalid' || (h !== null && (h < 120 || h > 230))) nextErrors.height = t.measures.errHeight;
-    setErrors(nextErrors);
-    if (nextErrors.weight || nextErrors.height) return;
+    let h = parseOptionalNumber(height);
+    // "1,75": la talla en metros se pasa a centímetros.
+    if (typeof h === 'number' && h >= 1.2 && h <= 2.3) h = Math.round(h * 100);
+    const found: { weight?: string; height?: string } = {};
+    if (w === 'invalid' || (w !== null && (w < 30 || w > 250))) found.weight = t.measures.errWeight;
+    if (h === 'invalid' || (h !== null && (h < 120 || h > 230))) found.height = t.measures.errHeight;
+    return { w, h, errors: found };
+  };
+
+  const saveMeasures = (w: number | null | 'invalid', h: number | null | 'invalid') => {
     const patch: Partial<UserProfile> = { measuresChoice: 'manual' };
     if (typeof w === 'number') {
       const protein = computeProteinRange(w);
@@ -213,7 +242,16 @@ export function Onboarding({
       patch.measuresChoice = 'later';
     }
     onPatch(patch);
-    if (typeof w === 'number') onLogWeight(w);
+    // El peso que ya estaba guardado no se anota otra vez como medición de hoy.
+    if (typeof w === 'number' && w !== profile.weightKg) onLogWeight(w);
+  };
+
+  const saveManualMeasures = (event: React.FormEvent) => {
+    event.preventDefault();
+    const m = readMeasures();
+    setErrors(m.errors);
+    if (m.errors.weight || m.errors.height) return;
+    saveMeasures(m.w, m.h);
     setMeasureView('choose');
     next();
   };
@@ -227,8 +265,8 @@ export function Onboarding({
   const progressPct = Math.round(((stepIndex + 1) / total) * 100);
 
   return (
-    <div className="landing onboarding">
-      <div className="glass-card onboarding-card">
+    <main className="landing onboarding">
+      <div className="glass-card onboarding-card" ref={cardRef}>
         <div className="stack-sm">
           <div className="row-between">
             <button type="button" className="btn btn-sm btn-glass" onClick={back}>
@@ -260,8 +298,13 @@ export function Onboarding({
                 className="input"
                 type="text"
                 autoComplete="given-name"
+                enterKeyHint="done"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
+                onKeyDown={(e) => {
+                  // Enter cierra el teclado: las opciones quedan debajo.
+                  if (e.key === 'Enter') e.currentTarget.blur();
+                }}
               />
             </label>
             <StepTitle title={t.experience.title} subtitle={t.experience.subtitle} />
@@ -350,7 +393,7 @@ export function Onboarding({
                     key={area}
                     type="button"
                     aria-pressed={on}
-                    className={`btn btn-lg ${on ? 'btn-primary' : 'btn-solid'}`}
+                    className={`btn btn-lg onboarding-injury ${on ? 'btn-primary' : 'btn-solid'}`}
                     onClick={() => toggleInjury(area)}
                   >
                     {on && <Check size={16} />} {t.injuries.options[area]}
@@ -483,7 +526,8 @@ export function Onboarding({
             </div>
             {(errors.weight || errors.height) && (
               <div className="onboarding-error" role="alert">
-                {errors.weight ?? errors.height}
+                {errors.weight && <div>{errors.weight}</div>}
+                {errors.height && <div>{errors.height}</div>}
               </div>
             )}
             {proteinPreview && (
@@ -501,7 +545,10 @@ export function Onboarding({
           <PlanStep
             language={language}
             recommended={recommendation.recommended}
-            options={[recommendation.recommended, ...recommendation.alternatives]}
+            options={[
+              // La división ya guardada puede no estar entre las sugeridas para estos días.
+              ...new Set([recommendation.recommended, ...recommendation.alternatives, chosenSplit]),
+            ]}
             reason={t.plan.reasons[recommendation.reason]}
             notes={recommendation.notes.map((n) =>
               n === 'injuries'
@@ -520,7 +567,10 @@ export function Onboarding({
             chosen={chosenSplit}
             onChoose={setSplit}
             routines={routines}
-            onFinish={() => onFinish(chosenSplit)}
+            onFinish={() => {
+              window.scrollTo?.({ top: 0 });
+              onFinish(chosenSplit);
+            }}
           />
         )}
 
@@ -528,14 +578,14 @@ export function Onboarding({
           {t.later}
         </button>
       </div>
-    </div>
+    </main>
   );
 }
 
 function StepTitle({ title, subtitle }: { title: string; subtitle?: string }) {
   return (
     <div>
-      <h1>{title}</h1>
+      <h1 tabIndex={-1}>{title}</h1>
       {subtitle && <p className="landing-lead">{subtitle}</p>}
     </div>
   );
@@ -596,7 +646,7 @@ function PlanStep({
   return (
     <>
       <div>
-        <h1>{p.title}</h1>
+        <h1 tabIndex={-1}>{p.title}</h1>
         <p className="landing-lead">{p.subtitle(days)}</p>
       </div>
 

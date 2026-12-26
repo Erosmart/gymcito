@@ -34,6 +34,7 @@ import { useRestTimer } from '../hooks/useRestTimer';
 import { useWakeLock } from '../hooks/useWakeLock';
 import { APP_COPY, detectLanguage } from '../i18n/appCopy';
 import type { GymStore } from '../store/useGymStore';
+import { searchExercises } from '../data/exerciseSearch';
 import { pickNextTip, tipText, type Tip } from '../data/tips';
 import { firstPendingStep, isProfileIncomplete, pendingSteps } from '../onboarding/plan';
 import { pickNextRoutineDay } from '../voice/coachContext';
@@ -101,6 +102,20 @@ function groupSetsByExercise(session: Session, exMap: Map<string, Exercise>) {
   return [...rows.values()];
 }
 
+/** Peso escrito a mano, con coma o punto. null si está vacío o no es un peso posible. */
+function parseWeightText(text: string): number | null {
+  const n = Number(text.trim().replace(',', '.'));
+  if (text.trim() === '' || !Number.isFinite(n) || n < 0 || n > 600) return null;
+  return Math.round(n * 4) / 4;
+}
+
+/** Objetivo planificado de una serie: segundos con unidad, o repeticiones sin unidad. */
+function planTarget(p: PlannedExercise, ex: Exercise): string {
+  if (ex.measureType === 'time') return `${p.targetTimeSec ?? ex.defaultTimeSec ?? 30} s`;
+  if (p.repMin && p.repMax && p.repMin !== p.repMax) return `${p.repMin}–${p.repMax}`;
+  return String(p.repMax ?? p.repMin ?? ex.defaultRepMax ?? 10);
+}
+
 /** Series iguales en una sola frase: "4 series · 12×25 kg". Si cambian, una por una. */
 function summarizeSets(parts: string[], label: (n: number) => string): string {
   return parts.length > 1 && parts.every((p) => p === parts[0])
@@ -127,11 +142,22 @@ interface ActiveBlockDraft {
   setsLogged: LoggedSet[];
 }
 
+/** Lo que está puesto en el formulario de la serie, todavía sin guardar. */
+interface SetForm {
+  weightKg: number;
+  reps: number;
+  durationSec: number;
+  rir: RirOption;
+  fatigue: FatigueType;
+  note: string;
+}
+
 interface PersistedDraftState {
   sessionId: string;
   activeDraft: ActiveBlockDraft | null;
   skippedIds: string[];
   pendingRating?: PendingRating | null;
+  form?: SetForm;
 }
 
 interface PendingRating {
@@ -142,6 +168,12 @@ interface PendingRating {
 }
 
 const DRAFT_STORAGE_KEY = 'gymcito_active_draft_v1';
+
+/**
+ * Sin actividad por este tiempo, la sesión quedó olvidada: al cerrarla termina con su última serie
+ * (mismo margen que `FORGOTTEN_MS` en calculations.ts).
+ */
+const STALE_SESSION_MS = 3 * 3600 * 1000;
 
 function loadPersistedDraft(sessionId: string | null): PersistedDraftState | null {
   if (!sessionId) return null;
@@ -183,6 +215,8 @@ export function HoyScreen({
   const t = APP_COPY[lang];
   const h = t.hoy;
   const fw = (w: number | null) => formatWeight(w, lang);
+  /** Número como se escribe en cada idioma, sin redondear: 21,25 en español. */
+  const localNumber = (n: number) => (lang === 'es' ? String(n).replace('.', ',') : String(n));
   const wakeLocked = useWakeLock(Boolean(activeSession));
   const restTimer = useRestTimer();
 
@@ -201,20 +235,23 @@ export function HoyScreen({
     return pickNextRoutineDay(activeRoutine, state.sessions) ?? null;
   }, [activeRoutine, state.sessions, preselectedDayId]);
 
-  const [selectedDayId, setSelectedDayId] = useState<string>(recommendedDay?.id ?? 'libre');
+  // Mientras no elijas otro, el día marcado es siempre el que toca.
+  const [pickedDayId, setPickedDayId] = useState<string | null>(null);
+  const selectedDayId =
+    pickedDayId !== null &&
+    (pickedDayId === 'libre' || activeRoutine?.days.some((d) => d.id === pickedDayId))
+      ? pickedDayId
+      : recommendedDay?.id ?? 'libre';
   const [freeSplit, setFreeSplit] = useState<SplitGroup>('upper');
   const [preAteBefore, setPreAteBefore] = useState<boolean>(true);
   const [preWheyBefore, setPreWheyBefore] = useState<boolean>(false);
 
   useEffect(() => {
     if (preselectedDayId) {
-      setSelectedDayId(preselectedDayId);
+      setPickedDayId(preselectedDayId);
       onClearPreselectedDay?.();
-    } else if (recommendedDay && selectedDayId !== 'libre') {
-      const exists = activeRoutine?.days.some((d) => d.id === selectedDayId);
-      if (!exists) setSelectedDayId(recommendedDay.id);
     }
-  }, [preselectedDayId, recommendedDay, activeRoutine, selectedDayId, onClearPreselectedDay]);
+  }, [preselectedDayId, onClearPreselectedDay]);
 
   // Live session elapsed time
   const [elapsedSec, setElapsedSec] = useState(0);
@@ -255,15 +292,16 @@ export function HoyScreen({
   const [skippedIds, setSkippedIds] = useState<string[]>(() => restored?.skippedIds ?? []);
 
   // Current set form values
-  const [weightKg, setWeightKg] = useState<number>(20);
+  const savedForm = restored?.form;
+  const [weightKg, setWeightKg] = useState<number>(() => savedForm?.weightKg ?? 20);
   const [editingWeightDirect, setEditingWeightDirect] = useState(false);
   const [weightDraftText, setWeightDraftText] = useState('');
-  const [reps, setReps] = useState<number>(12);
-  const [durationSec, setDurationSec] = useState<number>(30);
-  const [rir, setRir] = useState<RirOption>('2');
-  const [fatigue, setFatigue] = useState<FatigueType>('none');
-  const [setNote, setSetNote] = useState<string>('');
-  const [showNoteInput, setShowNoteInput] = useState(false);
+  const [reps, setReps] = useState<number>(() => savedForm?.reps ?? 12);
+  const [durationSec, setDurationSec] = useState<number>(() => savedForm?.durationSec ?? 30);
+  const [rir, setRir] = useState<RirOption>(() => savedForm?.rir ?? '2');
+  const [fatigue, setFatigue] = useState<FatigueType>(() => savedForm?.fatigue ?? 'none');
+  const [setNote, setSetNote] = useState<string>(() => savedForm?.note ?? '');
+  const [showNoteInput, setShowNoteInput] = useState(() => Boolean(savedForm?.note));
   const [showConfirmOptions, setShowConfirmOptions] = useState(false);
   const [showMore, setShowMore] = useState(false);
 
@@ -309,6 +347,8 @@ export function HoyScreen({
 
   // Persist active draft across tab navigation / reload
   useEffect(() => {
+    // Otra pestaña abierta atrás recibe la misma sesión: no pisa el ejercicio a medias de esta.
+    if (document.visibilityState === 'hidden') return;
     if (!activeSession) {
       savePersistedDraft(null);
       return;
@@ -318,12 +358,41 @@ export function HoyScreen({
       activeDraft,
       skippedIds,
       pendingRating,
+      form: activeDraft ? { weightKg, reps, durationSec, rir, fatigue, note: setNote } : undefined,
     });
-  }, [activeSession, activeDraft, skippedIds, pendingRating]);
+  }, [
+    activeSession,
+    activeDraft,
+    skippedIds,
+    pendingRating,
+    weightKg,
+    reps,
+    durationSec,
+    rir,
+    fatigue,
+    setNote,
+  ]);
 
   // Sync on session switch/close
+  const hadSessionRef = useRef(false);
   useEffect(() => {
     if (!activeSession) {
+      if (hadSessionRef.current) {
+        // Terminó (a mano o por voz): la próxima arranca limpia, con el día que sigue.
+        hadSessionRef.current = false;
+        setPickedDayId(null);
+        setShowFinishSheet(false);
+        setShowPendingSheet(false);
+        setShowSummarySheet(false);
+        setReplacementFor(null);
+        setEditingSetId(null);
+        setTechniqueEx(null);
+        setSearchQuery('');
+        setShowAllExercises(false);
+        setExhaustion(7);
+        setSleepQuality(7);
+        setFinishNotes('');
+      }
       setStep('pick_exercise');
       setPendingExercise(null);
       setActiveDraft(null);
@@ -334,9 +403,7 @@ export function HoyScreen({
       return;
     }
 
-    setFinishAteBefore(activeSession.ateBefore ?? true);
-    setFinishWhey(activeSession.wheyTiming ?? 'despues');
-
+    hadSessionRef.current = true;
     const saved = loadPersistedDraft(activeSession.id);
     if (saved?.activeDraft) {
       // Verificar que el bloque aún exista en la sesión
@@ -347,7 +414,8 @@ export function HoyScreen({
         const ex = exMap.get(
           saved.activeDraft.exerciseIds[saved.activeDraft.currentExerciseIdx]
         );
-        if (ex) {
+        // Al recargar o volver de otra pestaña se conserva lo que ya habías puesto.
+        if (ex && !restored?.form) {
           const prevSet = [...saved.activeDraft.setsLogged]
             .reverse()
             .find((s) => s.exerciseId === ex.id);
@@ -357,6 +425,13 @@ export function HoyScreen({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeSession?.id]);
+
+  // Lo previo también se puede cambiar por voz durante la sesión.
+  useEffect(() => {
+    if (!activeSession) return;
+    setFinishAteBefore(activeSession.ateBefore ?? true);
+    setFinishWhey(activeSession.wheyTiming ?? 'despues');
+  }, [activeSession?.id, activeSession?.ateBefore, activeSession?.wheyTiming]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Al cambiar de paso, el panel vuelve arriba: lo que hay que tocar siempre queda a la vista.
   useEffect(() => {
@@ -413,60 +488,62 @@ export function HoyScreen({
     return counts;
   }, [state.sessions]);
 
-  const filteredCatalog = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return [...state.exercises]
-      .filter((e) => {
-        if (!q) return true;
-        return (
-          e.name.toLowerCase().includes(q) ||
-          t.muscles[e.primaryMuscle].toLowerCase().includes(q)
-        );
-      })
-      .sort((a, b) => (exerciseUsageCount.get(b.id) ?? 0) - (exerciseUsageCount.get(a.id) ?? 0));
-  }, [state.exercises, searchQuery, exerciseUsageCount, t]);
+  const filteredCatalog = useMemo(
+    () =>
+      searchExercises(
+        [...state.exercises].sort(
+          (a, b) => (exerciseUsageCount.get(b.id) ?? 0) - (exerciseUsageCount.get(a.id) ?? 0)
+        ),
+        searchQuery
+      ),
+    [state.exercises, searchQuery, exerciseUsageCount]
+  );
 
   // Circuit candidate list: today's exercises first, then searchable full catalog
   const circuitCandidates = useMemo(() => {
-    const q = circuitSearch.trim().toLowerCase();
     const todayIds = new Set(activeRoutineDay?.exercises.map((e) => e.exerciseId) ?? []);
-    return state.exercises
+    const candidates = state.exercises
       .filter((e) => e.id !== pendingExercise?.id)
-      .filter((e) => {
-        if (!q) return true;
-        return (
-          e.name.toLowerCase().includes(q) ||
-          t.muscles[e.primaryMuscle].toLowerCase().includes(q)
-        );
-      })
       .sort((a, b) => {
         const aToday = todayIds.has(a.id) ? 1 : 0;
         const bToday = todayIds.has(b.id) ? 1 : 0;
         if (aToday !== bToday) return bToday - aToday;
         return (exerciseUsageCount.get(b.id) ?? 0) - (exerciseUsageCount.get(a.id) ?? 0);
       });
-  }, [state.exercises, pendingExercise, circuitSearch, activeRoutineDay, exerciseUsageCount, t]);
+    return searchExercises(candidates, circuitSearch);
+  }, [state.exercises, pendingExercise, circuitSearch, activeRoutineDay, exerciseUsageCount]);
+
+  // Sugerencia y último peso de cada pendiente: la pantalla se actualiza cada segundo, esto no.
+  const pendingInfo = useMemo(
+    () =>
+      new Map(
+        (step === 'pick_exercise' ? pendingRoutineExercises : []).flatMap((p) => {
+          const ex = exMap.get(p.exerciseId);
+          if (!ex) return [];
+          const last = getLastExercisePerformance(ex.id, state.sessions, activeSession?.id);
+          const info = {
+            suggestion: computeExerciseSuggestion(ex, state.sessions, activeSession?.id, lang),
+            lastWeight: last?.sets.reduce((m, s) => Math.max(m, s.weightKg ?? 0), 0) || null,
+          };
+          return [[ex.id, info] as const];
+        })
+      ),
+    [step, pendingRoutineExercises, exMap, state.sessions, activeSession?.id, lang]
+  );
 
   // Preload defaults for an exercise whenever starting a set
   const preloadSetDefaults = (exercise: Exercise, prevSetInBlock?: LoggedSet) => {
     setEditingWeightDirect(false);
     setShowConfirmOptions(false);
-    if (prevSetInBlock) {
-      setWeightKg(prevSetInBlock.weightKg ?? 0);
-      setReps(prevSetInBlock.reps ?? exercise.defaultRepMax ?? 12);
-      setDurationSec(prevSetInBlock.durationSec ?? exercise.defaultTimeSec ?? 30);
-      setRir(prevSetInBlock.rir ?? '2');
-      setFatigue('none');
-      setSetNote('');
-      setShowNoteInput(false);
-      return;
-    }
 
+    // De la serie anterior se copia lo que tenga; lo que quedó sin anotar sale del historial.
     const last = getLastExercisePerformance(exercise.id, state.sessions, activeSession?.id);
     const suggestion = computeExerciseSuggestion(exercise, state.sessions, activeSession?.id, lang);
     const planned = plannedByExerciseId.get(exercise.id);
 
-    if (suggestion.recommendedWeightKg !== null) {
+    if (prevSetInBlock && prevSetInBlock.weightKg !== null) {
+      setWeightKg(prevSetInBlock.weightKg);
+    } else if (suggestion.recommendedWeightKg !== null) {
       setWeightKg(suggestion.recommendedWeightKg);
     } else if (last && last.sets.length > 0) {
       const lastW = [...last.sets].reverse().find((s) => s.weightKg !== null)?.weightKg;
@@ -477,13 +554,21 @@ export function HoyScreen({
 
     if (exercise.measureType === 'time') {
       const lastSec = last?.sets.find((s) => s.durationSec)?.durationSec;
-      setDurationSec(planned?.targetTimeSec ?? lastSec ?? exercise.defaultTimeSec ?? 30);
+      setDurationSec(
+        prevSetInBlock?.durationSec ??
+          planned?.targetTimeSec ??
+          lastSec ??
+          exercise.defaultTimeSec ??
+          30
+      );
     } else {
       const lastRep = last?.sets.find((s) => s.reps)?.reps;
-      setReps(planned?.repMax ?? lastRep ?? exercise.defaultRepMax ?? 12);
+      setReps(
+        prevSetInBlock?.reps ?? planned?.repMax ?? lastRep ?? exercise.defaultRepMax ?? 12
+      );
     }
 
-    setRir('2');
+    setRir(prevSetInBlock?.rir ?? '2');
     setFatigue('none');
     setSetNote('');
     setShowNoteInput(false);
@@ -519,6 +604,16 @@ export function HoyScreen({
   // Pick exercise -> check criteria warning -> pick mode
   const handlePickExercise = (exercise: Exercise, skipWarning = false) => {
     if (!activeSession) return;
+    // Lo que estaba a medias se cierra con lo que tenga, para que no quede colgado.
+    if (activeDraft) {
+      if (activeDraft.setsLogged.length === 0) {
+        store.removeBlockFromSession(activeSession.id, activeDraft.blockId);
+      } else {
+        store.completeBlock(activeSession.id, activeDraft.blockId);
+      }
+      setActiveDraft(null);
+    }
+    if (pendingRating) handleSubmitRating();
     setPendingExercise(exercise);
     setReplacementFor(null);
     setShowPendingSheet(false);
@@ -596,6 +691,8 @@ export function HoyScreen({
       setsLogged: [],
     });
     preloadSetDefaults(pendingExercise);
+    setSearchQuery('');
+    setShowAllExercises(false);
     setStep('log_set');
   };
 
@@ -628,6 +725,8 @@ export function HoyScreen({
       setsLogged: [],
     });
     preloadSetDefaults(firstEx);
+    setSearchQuery('');
+    setShowAllExercises(false);
     setStep('log_set');
   };
 
@@ -642,6 +741,21 @@ export function HoyScreen({
     const matching = activeDraft.setsLogged.filter((s) => s.exerciseId === currentExercise.id);
     return matching[matching.length - 1];
   }, [activeDraft, currentExercise]);
+
+  const currentLastPerf = useMemo(
+    () =>
+      currentExercise
+        ? getLastExercisePerformance(currentExercise.id, state.sessions, activeSession?.id)
+        : null,
+    [currentExercise, state.sessions, activeSession?.id]
+  );
+  const currentSuggestion = useMemo(
+    () =>
+      currentExercise
+        ? computeExerciseSuggestion(currentExercise, state.sessions, activeSession?.id, lang)
+        : null,
+    [currentExercise, state.sessions, activeSession?.id, lang]
+  );
 
   const handleCopyPreviousSet = () => {
     if (!previousSetForCurrentExercise || !currentExercise) return;
@@ -715,18 +829,33 @@ export function HoyScreen({
     setStep('rate_effort');
   };
 
+  // Lo que se calificó por voz (o al corregir una serie) también cuenta como respuesta.
+  const ratedBlock = pendingRating
+    ? activeSession?.blocks.find((b) => b.id === pendingRating.blockId)
+    : undefined;
+  const effortValue = ratingEffort ?? ratedBlock?.effort ?? null;
+  const enjoymentValue = ratingEnjoyment ?? ratedBlock?.enjoyment ?? null;
+
+  // Si se borraron todas las series del ejercicio (a mano o por voz) no queda nada que calificar.
+  useEffect(() => {
+    if (!activeSession || !pendingRating) return;
+    if (ratedBlock && ratedBlock.sets.length > 0) return;
+    setPendingRating(null);
+    setStep((prev) => (prev === 'rate_effort' ? 'pick_exercise' : prev));
+  }, [activeSession, pendingRating, ratedBlock]);
+
   const handleSubmitRating = (skip = false) => {
     if (activeSession && pendingRating && !skip && (ratingEffort !== null || ratingEnjoyment)) {
       store.rateBlock(activeSession.id, pendingRating.blockId, {
-        effort: ratingEffort,
-        enjoyment: ratingEnjoyment,
+        effort: effortValue,
+        enjoyment: enjoymentValue,
       });
-      const enjoymentText = ratingEnjoyment ? t.enjoyment[ratingEnjoyment].toLowerCase() : null;
+      const enjoymentText = enjoymentValue ? t.enjoyment[enjoymentValue].toLowerCase() : null;
       store.appendChatMessage(activeSession.id, {
         sender: 'user',
         text: [
-          ratingEffort !== null
-            ? h.ratingChat(ratingEffort, t.effort[ratingEffort].toLowerCase())
+          effortValue !== null
+            ? h.ratingChat(effortValue, t.effort[effortValue].toLowerCase())
             : null,
           enjoymentText,
         ]
@@ -736,6 +865,16 @@ export function HoyScreen({
     }
     setPendingRating(null);
     setStep('pick_exercise');
+  };
+
+  /** Peso que se está escribiendo a mano, si es válido. */
+  const typedWeight = editingWeightDirect ? parseWeightText(weightDraftText) : null;
+
+  const stepWeight = (delta: number) => {
+    setWeightKg((w) =>
+      Math.min(600, Math.max(0, Math.round(((typedWeight ?? w) + delta) * 4) / 4))
+    );
+    setEditingWeightDirect(false);
   };
 
   const handleSaveSet = (confirmMode: 'none' | 'missing_reps' | 'missing_weight' | 'check_both' = 'none') => {
@@ -753,7 +892,8 @@ export function HoyScreen({
     const priorRecords = computeExerciseRecords(state.sessions);
     const prevRec = priorRecords[currentExercise.id];
 
-    const savedWeight = confirmMode === 'missing_weight' ? null : weightKg;
+    // En iPhone tocar Guardar no cierra el campo: vale lo que está escrito.
+    const savedWeight = confirmMode === 'missing_weight' ? null : typedWeight ?? weightKg;
     const savedReps =
       currentExercise.measureType === 'time'
         ? null
@@ -886,16 +1026,11 @@ export function HoyScreen({
     if (!activeSession || !activeDraft || activeDraft.setsLogged.length === 0) return;
     store.removeLastSetFromBlock(activeSession.id, activeDraft.blockId);
 
-    const prevIdx =
-      activeDraft.currentExerciseIdx === 0
-        ? activeDraft.exerciseIds.length - 1
-        : activeDraft.currentExerciseIdx - 1;
-    const prevRound =
-      activeDraft.currentExerciseIdx === 0
-        ? Math.max(1, activeDraft.currentRound - 1)
-        : activeDraft.currentRound;
+    // Se vuelve al lugar de la serie que se saca (en un circuito puede haberse borrado otra antes).
     const trimmedSets = activeDraft.setsLogged.slice(0, -1);
     const removed = activeDraft.setsLogged[activeDraft.setsLogged.length - 1];
+    const prevIdx = Math.max(0, activeDraft.exerciseIds.indexOf(removed.exerciseId));
+    const prevRound = removed.roundNumber ?? trimmedSets.length + 1;
 
     setActiveDraft({
       ...activeDraft,
@@ -993,6 +1128,9 @@ export function HoyScreen({
 
   const handleConfirmFinishSession = () => {
     if (!activeSession) return;
+    // El esfuerzo ya marcado y el ejercicio a medias no se pierden al terminar desde arriba.
+    if (pendingRating) handleSubmitRating();
+    if (activeDraft) store.completeBlock(activeSession.id, activeDraft.blockId);
     store.finishSession(activeSession.id, {
       exhaustion,
       sleepQuality,
@@ -1013,15 +1151,23 @@ export function HoyScreen({
   };
 
   const commitDirectWeight = () => {
-    const parsed = Number(weightDraftText.trim().replace(',', '.'));
-    if (!Number.isNaN(parsed) && parsed >= 0 && parsed <= 600) {
-      setWeightKg(Math.round(parsed * 4) / 4);
-    }
+    // Vacío o inválido: queda el peso que estaba.
+    if (typedWeight !== null) setWeightKg(typedWeight);
     setEditingWeightDirect(false);
   };
 
   // Daily protein check for today
-  const todayIso = getTodayISO();
+  // La app puede quedar abierta de un día para el otro: la fecha se revisa al volver.
+  const [todayIso, setTodayIso] = useState(getTodayISO);
+  useEffect(() => {
+    const update = () => setTodayIso(getTodayISO());
+    const id = window.setInterval(update, 60_000);
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', update);
+    };
+  }, []);
   const todayProtein = state.proteinLogs.find((p) => p.date === todayIso);
   const todayCreatine = (state.creatineLogs ?? []).find((c) => c.date === todayIso);
 
@@ -1035,12 +1181,6 @@ export function HoyScreen({
         const ex = exMap.get(p.exerciseId);
         if (!ex) return null;
         const sug = computeExerciseSuggestion(ex, state.sessions, undefined, lang);
-        const reps =
-          ex.measureType === 'time'
-            ? `${p.targetTimeSec ?? ex.defaultTimeSec ?? 30} s`
-            : p.repMin && p.repMax && p.repMin !== p.repMax
-              ? `${p.repMin}–${p.repMax}`
-              : String(p.repMax ?? p.repMin ?? ex.defaultRepMax ?? 10);
         const rest = p.restSec >= 60 ? `${Math.round((p.restSec / 60) * 10) / 10} min` : `${p.restSec} s`;
         return (
           <li
@@ -1052,8 +1192,8 @@ export function HoyScreen({
                 {i + 1}. {ex.name}
               </span>
               <span className="solid-metric-pill" style={{ flexShrink: 0 }}>
-                {p.sets} × {reps}
-                {sug.recommendedWeightKg ? ` · ${String(sug.recommendedWeightKg).replace('.', lang === 'es' ? ',' : '.')} kg` : ''}
+                {p.sets} × {planTarget(p, ex)}
+                {sug.recommendedWeightKg ? ` · ${localNumber(sug.recommendedWeightKg)} kg` : ''}
               </span>
             </div>
             <div className="text-xs text-muted" style={{ marginTop: 2 }}>
@@ -1191,7 +1331,8 @@ export function HoyScreen({
                 <button
                   key={day.id}
                   type="button"
-                  onClick={() => setSelectedDayId(day.id)}
+                  aria-pressed={isSelected}
+                  onClick={() => setPickedDayId(day.id)}
                   className="glass-soft"
                   style={{
                     padding: '12px 14px',
@@ -1229,7 +1370,8 @@ export function HoyScreen({
 
             <button
               type="button"
-              onClick={() => setSelectedDayId('libre')}
+              aria-pressed={selectedDayId === 'libre'}
+              onClick={() => setPickedDayId('libre')}
               className="glass-soft"
               style={{
                 padding: '12px 14px',
@@ -1331,8 +1473,10 @@ export function HoyScreen({
             <div className="font-bold">{lastSession.routineDayName}</div>
             <div className="text-xs text-secondary">
               {t.common.sets(lastSession.blocks.reduce((a, b) => a + b.sets.length, 0))} ·{' '}
-              {lastSession.durationMin ? `${lastSession.durationMin} min` : h.notClosed} ·{' '}
-              {lastSession.ateBefore === false ? h.fasted : h.withFood}
+              {lastSession.durationMin ? `${lastSession.durationMin} min` : h.notClosed}
+              {lastSession.ateBefore == null
+                ? ''
+                : ` · ${lastSession.ateBefore ? h.withFood : h.fasted}`}
               {lastSessionEffort !== null
                 ? ` · ${t.common.effortOutOf10(lastSessionEffort)}`
                 : ''}
@@ -1360,8 +1504,22 @@ export function HoyScreen({
         ? (previousSetForCurrentExercise.durationSec ?? durationSec) !== durationSec
         : (previousSetForCurrentExercise.reps ?? reps) !== reps));
   const sessionLog = groupSetsByExercise(activeSession, exMap);
-  const ratedBlock =
-    step === 'rate_effort' ? activeSession.blocks.find((b) => b.id === pendingRating?.blockId) : undefined;
+  const hasPlan = Boolean(activeRoutineDay && activeRoutineDay.exercises.length > 0);
+  const startMs = new Date(activeSession.startTime).getTime();
+  const lastActivityMs = activeSession.blocks
+    .flatMap((b) => b.sets)
+    .reduce(
+      (max, s) => Math.max(max, new Date(s.timestamp).getTime() || 0),
+      startMs
+    );
+  const isStale = Date.now() - lastActivityMs > STALE_SESSION_MS;
+  /** Duración que va a quedar guardada si se termina ahora. */
+  const sessionMin = Math.max(
+    1,
+    Math.round(
+      isStale && lastActivityMs > startMs ? (lastActivityMs - startMs) / 60000 : elapsedSec / 60
+    )
+  );
   const editing = activeSession.blocks
     .flatMap((block) => block.sets.map((set) => ({ block, set })))
     .find(({ set }) => set.id === editingSetId);
@@ -1384,12 +1542,6 @@ export function HoyScreen({
     );
   };
 
-  const currentLastPerf = currentExercise
-    ? getLastExercisePerformance(currentExercise.id, state.sessions, activeSession.id)
-    : null;
-  const currentSuggestion = currentExercise
-    ? computeExerciseSuggestion(currentExercise, state.sessions, activeSession.id, lang)
-    : null;
   const currentPlanned = currentExercise ? plannedByExerciseId.get(currentExercise.id) : undefined;
 
   const weightStepSmall = currentExercise?.equipment === 'mancuernas' && weightKg < 10 ? 1 : 2.5;
@@ -1489,13 +1641,15 @@ export function HoyScreen({
                   </div>
                 </div>
                 <div className="row-center">
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-glass"
-                    onClick={() => restTimer.adjust(-15)}
-                  >
-                    -15s
-                  </button>
+                  {restTimer.status === 'running' && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-glass"
+                      onClick={() => restTimer.adjust(-15)}
+                    >
+                      -15s
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="btn btn-sm btn-glass"
@@ -1522,6 +1676,24 @@ export function HoyScreen({
           </div>
         )}
       </div>
+
+      {isStale && (
+        <div
+          className="glass-card-compact row-center text-sm"
+          style={{
+            borderColor: 'var(--warning-border)',
+            background: 'var(--warning-bg)',
+            color: 'var(--warning)',
+          }}
+        >
+          <AlertTriangle size={18} aria-hidden="true" style={{ flexShrink: 0 }} />
+          <span>
+            {h.staleSession(
+              `${formatDateShort(activeSession.date)} ${formatTimeHM(activeSession.startTime)}`
+            )}
+          </span>
+        </div>
+      )}
 
       <div className="desk-cols wide-left">
       <div className="desk-col">
@@ -1588,9 +1760,9 @@ export function HoyScreen({
                 <button
                   key={n}
                   type="button"
-                  className={`btn ${ratingEffort === n ? 'btn-primary' : 'btn-solid'}`}
+                  className={`btn ${effortValue === n ? 'btn-primary' : 'btn-solid'}`}
                   style={{ minHeight: 52, fontSize: 18 }}
-                  aria-pressed={ratingEffort === n}
+                  aria-pressed={effortValue === n}
                   onClick={() => setRatingEffort(n)}
                 >
                   {n}
@@ -1598,8 +1770,8 @@ export function HoyScreen({
               ))}
             </div>
             <div className="text-xs text-muted">
-              {ratingEffort !== null
-                ? `${ratingEffort}/10 · ${t.effort[ratingEffort]}`
+              {effortValue !== null
+                ? `${effortValue}/10 · ${t.effort[effortValue]}`
                 : h.effortHint}
             </div>
             <div>
@@ -1609,8 +1781,8 @@ export function HoyScreen({
                   <button
                     key={value}
                     type="button"
-                    className={`btn ${ratingEnjoyment === value ? 'btn-primary' : 'btn-solid'}`}
-                    aria-pressed={ratingEnjoyment === value}
+                    className={`btn ${enjoymentValue === value ? 'btn-primary' : 'btn-solid'}`}
+                    aria-pressed={enjoymentValue === value}
                     onClick={() => setRatingEnjoyment(value)}
                   >
                     {t.enjoyment[value]}
@@ -1622,7 +1794,7 @@ export function HoyScreen({
               <button
                 type="button"
                 className="btn btn-lg btn-full btn-primary"
-                disabled={ratingEffort === null && ratingEnjoyment === null}
+                disabled={effortValue === null && enjoymentValue === null}
                 onClick={() => handleSubmitRating()}
               >
                 {h.saveAndContinue}
@@ -1640,7 +1812,7 @@ export function HoyScreen({
               </div>
             </div>
 
-            {activeRoutineDay && pendingRoutineExercises.length === 0 && totalSessionSets > 0 && (
+            {activeRoutineDay && hasPlan && pendingRoutineExercises.length === 0 && totalSessionSets > 0 && (
               <div
                 className="glass-soft row-between"
                 style={{
@@ -1668,11 +1840,9 @@ export function HoyScreen({
                 <div className="text-xs text-muted">{h.pendingOf(activeRoutineDay?.name ?? '')}</div>
                 {pendingRoutineExercises.map((planned) => {
                   const ex = exMap.get(planned.exerciseId);
-                  if (!ex) return null;
-                  const sug = computeExerciseSuggestion(ex, state.sessions, activeSession.id, lang);
-                  const last = getLastExercisePerformance(ex.id, state.sessions, activeSession.id);
-                  const lastWeight =
-                    last?.sets.reduce((m, s) => Math.max(m, s.weightKg ?? 0), 0) || null;
+                  const info = pendingInfo.get(planned.exerciseId);
+                  if (!ex || !info) return null;
+                  const { suggestion: sug, lastWeight } = info;
                   const isSkipped = skippedIds.includes(ex.id);
                   return (
                     <div
@@ -1697,10 +1867,7 @@ export function HoyScreen({
                           {isSkipped && <span className="badge badge-muted">{h.skipped}</span>}
                         </div>
                         <div className="text-xs text-muted" style={{ marginTop: 3 }}>
-                          {h.plan}: {planned.sets}×
-                          {planned.targetTimeSec
-                            ? `${planned.targetTimeSec}s`
-                            : `${planned.repMin ?? 8}–${planned.repMax ?? 12}`}
+                          {h.plan}: {planned.sets}×{planTarget(planned, ex)}
                           {lastWeight !== null ? ` · ${h.lastShort}: ${fw(lastWeight)}` : ''}
                           {sug.action === 'increase' && sug.recommendedWeightKg !== null
                             ? ` · ${h.raiseTo(fw(sug.recommendedWeightKg))}`
@@ -1924,6 +2091,11 @@ export function HoyScreen({
                   </button>
                 );
               })}
+              {circuitCandidates.length === 0 && (
+                <div className="text-xs text-muted" style={{ padding: 10, textAlign: 'center' }}>
+                  {h.noMatches(circuitSearch)}
+                </div>
+              )}
             </div>
 
             <div>
@@ -1989,9 +2161,11 @@ export function HoyScreen({
                 );
               })}
             </div>
-            <div className="text-xs text-muted">
-              {h.highlightedByRoutine(plannedByExerciseId.get(pendingExercise.id)?.sets ?? 4)}
-            </div>
+            {plannedByExerciseId.has(pendingExercise.id) && (
+              <div className="text-xs text-muted">
+                {h.highlightedByRoutine(plannedByExerciseId.get(pendingExercise.id)?.sets ?? 4)}
+              </div>
+            )}
           </div>
         )}
 
@@ -2069,10 +2243,12 @@ export function HoyScreen({
                     currentSuggestion?.recommendedWeightKg !== undefined
                       ? `${fw(currentSuggestion.recommendedWeightKg)} · `
                       : ''}
-                    {currentPlanned?.targetTimeSec
-                      ? `${currentPlanned.targetTimeSec} s`
-                      : currentPlanned?.repMin
-                        ? `${currentPlanned.repMin}–${currentPlanned.repMax} reps`
+                    {currentExercise.measureType === 'time'
+                      ? currentPlanned?.targetTimeSec
+                        ? planTarget(currentPlanned, currentExercise)
+                        : currentSuggestion?.recommendedReps
+                      : currentPlanned && (currentPlanned.repMin || currentPlanned.repMax)
+                        ? `${planTarget(currentPlanned, currentExercise)} reps`
                         : currentSuggestion?.recommendedReps}
                   </span>
                 </div>
@@ -2105,9 +2281,12 @@ export function HoyScreen({
                 {currentExercise.equipment === 'peso_corporal' ? (
                   <button
                     type="button"
-                    className="text-xs"
+                    className="text-xs tap-text"
                     style={{ color: 'var(--accent-primary)' }}
-                    onClick={() => setWeightKg(0)}
+                    onClick={() => {
+                      setWeightKg(0);
+                      setEditingWeightDirect(false);
+                    }}
                   >
                     {h.useBodyweight}
                   </button>
@@ -2121,7 +2300,8 @@ export function HoyScreen({
                   type="button"
                   className="btn btn-solid"
                   style={{ padding: 0, fontSize: 13 }}
-                  onClick={() => setWeightKg((w) => Math.max(0, Math.round((w - 5) * 4) / 4))}
+                  aria-label={t.setEditor.less(5)}
+                  onClick={() => stepWeight(-5)}
                 >
                   -5
                 </button>
@@ -2129,11 +2309,10 @@ export function HoyScreen({
                   type="button"
                   className="btn btn-solid"
                   style={{ padding: 0, fontSize: 13 }}
-                  onClick={() =>
-                    setWeightKg((w) => Math.max(0, Math.round((w - weightStepSmall) * 4) / 4))
-                  }
+                  aria-label={t.setEditor.less(weightStepSmall)}
+                  onClick={() => stepWeight(-weightStepSmall)}
                 >
-                  -{weightStepSmall}
+                  -{localNumber(weightStepSmall)}
                 </button>
 
                 {editingWeightDirect ? (
@@ -2148,11 +2327,14 @@ export function HoyScreen({
                         fontWeight: 800,
                         padding: '4px 6px',
                       }}
+                      aria-label={t.common.weightKgPlaceholder}
                       value={weightDraftText}
+                      onFocus={(e) => e.target.select()}
                       onChange={(e) => setWeightDraftText(e.target.value)}
                       onBlur={commitDirectWeight}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') commitDirectWeight();
+                        if (e.key === 'Escape') setEditingWeightDirect(false);
                       }}
                     />
                   </div>
@@ -2161,17 +2343,16 @@ export function HoyScreen({
                     type="button"
                     className="solid-metric-box"
                     onClick={() => {
-                      setWeightDraftText(String(weightKg));
+                      setWeightDraftText(localNumber(weightKg));
                       setEditingWeightDirect(true);
                     }}
                     title={h.tapToTypeTitle}
                   >
-                    <span className="solid-big-number">
-                      {weightKg === 0
-                        ? h.bodyweightShort
-                        : Number.isInteger(weightKg)
-                          ? weightKg
-                          : formatNumber(weightKg, lang)}
+                    <span
+                      className="solid-big-number"
+                      style={localNumber(weightKg).length > 4 ? { fontSize: 28 } : undefined}
+                    >
+                      {weightKg === 0 ? h.bodyweightShort : localNumber(weightKg)}
                     </span>
                     <span className="solid-unit">{weightKg === 0 ? h.noExtraLoad : 'kg'}</span>
                   </button>
@@ -2181,17 +2362,17 @@ export function HoyScreen({
                   type="button"
                   className="btn btn-solid"
                   style={{ padding: 0, fontSize: 13 }}
-                  onClick={() =>
-                    setWeightKg((w) => Math.round((w + weightStepSmall) * 4) / 4)
-                  }
+                  aria-label={t.setEditor.more(weightStepSmall)}
+                  onClick={() => stepWeight(weightStepSmall)}
                 >
-                  +{weightStepSmall}
+                  +{localNumber(weightStepSmall)}
                 </button>
                 <button
                   type="button"
                   className="btn btn-solid"
                   style={{ padding: 0, fontSize: 13 }}
-                  onClick={() => setWeightKg((w) => Math.round((w + 5) * 4) / 4)}
+                  aria-label={t.setEditor.more(5)}
+                  onClick={() => stepWeight(5)}
                 >
                   +5
                 </button>
@@ -2220,6 +2401,7 @@ export function HoyScreen({
                   type="button"
                   className="btn btn-solid"
                   style={{ fontSize: 22 }}
+                  aria-label={t.setEditor.less(currentExercise.measureType === 'time' ? 5 : 1)}
                   onClick={() =>
                     currentExercise.measureType === 'time'
                       ? setDurationSec((s) => Math.max(5, s - 5))
@@ -2244,6 +2426,7 @@ export function HoyScreen({
                   type="button"
                   className="btn btn-solid"
                   style={{ fontSize: 22 }}
+                  aria-label={t.setEditor.more(currentExercise.measureType === 'time' ? 5 : 1)}
                   onClick={() =>
                     currentExercise.measureType === 'time'
                       ? setDurationSec((s) => s + 5)
@@ -2264,6 +2447,7 @@ export function HoyScreen({
                       type="button"
                       className={`chip ${isActive ? 'active' : ''}`}
                       style={{ flex: 1, justifyContent: 'center', minWidth: 44 }}
+                      aria-pressed={isActive}
                       onClick={() =>
                         currentExercise.measureType === 'time' ? setDurationSec(val) : setReps(val)
                       }
@@ -2287,6 +2471,7 @@ export function HoyScreen({
                     type="button"
                     className={`chip ${rir === opt.value ? 'active' : ''}`}
                     style={{ flex: '1 1 auto', justifyContent: 'center' }}
+                    aria-pressed={rir === opt.value}
                     onClick={() => setRir(opt.value)}
                   >
                     <span>{t.rir[opt.value].label}</span>
@@ -2325,6 +2510,7 @@ export function HoyScreen({
                       className={`chip ${
                         active ? (opt.isWarning ? 'tone-danger' : 'active') : ''
                       }`}
+                      aria-pressed={active}
                       onClick={() => setFatigue(opt.value)}
                     >
                       {t.fatigue[opt.value]}
@@ -2339,13 +2525,14 @@ export function HoyScreen({
               <input
                 className="input"
                 placeholder={h.notePlaceholder}
+                aria-label={h.notePlaceholder}
                 value={setNote}
                 onChange={(e) => setSetNote(e.target.value)}
               />
             ) : (
               <button
                 type="button"
-                className="text-xs text-muted"
+                className="text-xs text-muted tap-text"
                 style={{ alignSelf: 'flex-start', textDecoration: 'underline' }}
                 onClick={() => setShowNoteInput(true)}
               >
@@ -2495,6 +2682,9 @@ export function HoyScreen({
 
             <div className="stack-xs">
               <div className="section-label">{h.suggestedSwaps}</div>
+              {!replacementFor.replacementIds.some((id) => exMap.has(id)) && (
+                <p className="text-sm text-muted" style={{ margin: 0 }}>{h.noSwaps}</p>
+              )}
               {replacementFor.replacementIds
                 .map((id) => exMap.get(id))
                 .filter((e): e is Exercise => Boolean(e))
@@ -2505,14 +2695,6 @@ export function HoyScreen({
                     className="glass-soft row-between"
                     style={{ padding: '12px 14px', textAlign: 'left' }}
                     onClick={() => {
-                      if (activeDraft && activeSession) {
-                        if (activeDraft.setsLogged.length === 0) {
-                          store.removeBlockFromSession(activeSession.id, activeDraft.blockId);
-                        } else {
-                          store.completeBlock(activeSession.id, activeDraft.blockId);
-                        }
-                        setActiveDraft(null);
-                      }
                       handlePickExercise(alt);
                     }}
                   >
@@ -2527,13 +2709,27 @@ export function HoyScreen({
                 ))}
             </div>
 
-            <button
-              type="button"
-              className="btn btn-glass btn-full"
-              onClick={() => handleSkipMachine(replacementFor.id)}
-            >
-              <SkipForward size={17} /> {h.skipLater}
-            </button>
+            {/* Con series ya cargadas no se puede "volver después": se termina con las que hay. */}
+            {activeDraft && activeDraft.setsLogged.length > 0 ? (
+              <button
+                type="button"
+                className="btn btn-glass btn-full"
+                onClick={() => {
+                  setReplacementFor(null);
+                  handleFinishBlockEarly();
+                }}
+              >
+                <Check size={17} /> {h.closeBlock}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-glass btn-full"
+                onClick={() => handleSkipMachine(replacementFor.id)}
+              >
+                <SkipForward size={17} /> {h.skipLater}
+              </button>
+            )}
           </div>
         )}
       </BottomSheet>
@@ -2548,7 +2744,9 @@ export function HoyScreen({
         <div className="stack-md">
           <div>
             <div className="section-label">{h.pendingCount(pendingRoutineExercises.length)}</div>
-            {pendingRoutineExercises.length === 0 ? (
+            {!hasPlan ? (
+              <p className="text-xs text-muted">{h.noPlan}</p>
+            ) : pendingRoutineExercises.length === 0 ? (
               <div className="glass-soft" style={{ padding: 14 }}>
                 <div className="row-center" style={{ color: 'var(--success)' }}>
                   <Sparkles size={18} />
@@ -2566,15 +2764,17 @@ export function HoyScreen({
                       type="button"
                       className="glass-soft row-between"
                       style={{ padding: '11px 13px', textAlign: 'left' }}
-                      onClick={() => handlePickExercise(ex)}
+                      onClick={() =>
+                        // El que ya estás cargando sigue donde estaba.
+                        activeDraft?.exerciseIds.includes(ex.id)
+                          ? setShowPendingSheet(false)
+                          : handlePickExercise(ex)
+                      }
                     >
                       <div>
                         <div className="font-bold text-sm">{ex.name}</div>
                         <div className="text-xs text-muted">
-                          {p.sets}×
-                          {p.targetTimeSec
-                            ? `${p.targetTimeSec}s`
-                            : `${p.repMin ?? 8}–${p.repMax ?? 12}`}
+                          {p.sets}×{planTarget(p, ex)}
                         </div>
                       </div>
                       <span className="badge badge-info">{h.start}</span>
@@ -2624,7 +2824,7 @@ export function HoyScreen({
             </div>
             <div className="solid-metric-box">
               <span className="font-bold" style={{ fontSize: 22 }}>
-                {Math.max(1, Math.round(elapsedSec / 60))}m
+                {sessionMin}m
               </span>
               <span className="solid-unit">{h.kpiTime}</span>
             </div>
@@ -2712,7 +2912,7 @@ export function HoyScreen({
             </div>
           )}
 
-          {totalSessionSets > 0 && (
+          {showSummarySheet && totalSessionSets > 0 && (
             <div>
               <div className="section-label">{h.nextWeights}</div>
               <div className="stack-xs">
@@ -2758,7 +2958,7 @@ export function HoyScreen({
             <div className="row-center">
               <Clock size={16} color="var(--accent-primary)" />
               <span className="text-sm">
-                {h.autoDuration} <strong>{Math.max(1, Math.round(elapsedSec / 60))} min</strong>
+                {h.autoDuration} <strong>{sessionMin} min</strong>
               </span>
             </div>
             <span className="badge badge-info">{t.common.sets(totalSessionSets)}</span>
@@ -2777,6 +2977,7 @@ export function HoyScreen({
                   key={n}
                   type="button"
                   className={`btn btn-sm ${exhaustion === n ? 'btn-primary' : 'btn-solid'}`}
+                  aria-pressed={exhaustion === n}
                   onClick={() => setExhaustion(n)}
                 >
                   {n}
@@ -2798,6 +2999,7 @@ export function HoyScreen({
                   key={n}
                   type="button"
                   className={`btn btn-sm ${sleepQuality === n ? 'btn-primary' : 'btn-solid'}`}
+                  aria-pressed={sleepQuality === n}
                   onClick={() => setSleepQuality(n)}
                 >
                   {n}
@@ -2814,6 +3016,7 @@ export function HoyScreen({
               <button
                 type="button"
                 className={`btn btn-sm ${finishAteBefore ? 'btn-primary' : 'btn-glass'}`}
+                aria-pressed={finishAteBefore}
                 onClick={() => setFinishAteBefore(true)}
               >
                 {h.ateYes}
@@ -2821,6 +3024,7 @@ export function HoyScreen({
               <button
                 type="button"
                 className={`btn btn-sm ${!finishAteBefore ? 'btn-primary' : 'btn-glass'}`}
+                aria-pressed={!finishAteBefore}
                 onClick={() => setFinishAteBefore(false)}
               >
                 {h.ateNo}
@@ -2838,6 +3042,7 @@ export function HoyScreen({
                   key={w}
                   type="button"
                   className={`btn btn-sm ${finishWhey === w ? 'btn-primary' : 'btn-glass'}`}
+                  aria-pressed={finishWhey === w}
                   onClick={() => setFinishWhey(w)}
                 >
                   {t.whey[w]}

@@ -106,7 +106,10 @@ export function formatNumber(
 export function formatWeight(w: number | null, language: AppLanguage = 'es'): string {
   if (w === null || Number.isNaN(w)) return '—';
   if (w === 0) return APP_COPY[language].common.bodyweight;
-  return `${Number.isInteger(w) ? w : formatNumber(w, language)} kg`;
+  // Con discos de 1,25 hay pesos con dos decimales (61,25): redondeados se leería otro peso.
+  const hundredths = Math.round(w * 100);
+  const digits = hundredths % 100 === 0 ? 0 : hundredths % 10 === 0 ? 1 : 2;
+  return `${formatNumber(w, language, digits)} kg`;
 }
 
 export function formatDateShort(isoDate: string): string {
@@ -152,14 +155,39 @@ export function getTodayISO(): string {
   return `${y}-${m}-${d}`;
 }
 
+const FORGOTTEN_MS = 3 * 60 * 60 * 1000;
+
+/** Si quedó abierta y se cierra horas después, la sesión terminó con su última serie. */
+export function sessionEnd(session: Session, nowIso: string): string {
+  const last = session.blocks
+    .flatMap((b) => b.sets.map((st) => st.timestamp))
+    .reduce((max, t) => (t > max ? t : max), '');
+  const forgotten = new Date(nowIso).getTime() - new Date(last).getTime() > FORGOTTEN_MS;
+  return forgotten && last > session.startTime ? last : nowIso;
+}
+
+const newestFirstCache = new WeakMap<Session[], Session[]>();
+
+/** Sesiones de la más nueva a la más vieja. Se ordenan una vez por lista: se pide por ejercicio. */
+function newestFirst(sessions: Session[]): Session[] {
+  let sorted = newestFirstCache.get(sessions);
+  if (!sorted) {
+    sorted = [...sessions].sort((a, b) => b.startTime.localeCompare(a.startTime));
+    newestFirstCache.set(sessions, sorted);
+  }
+  return sorted;
+}
+
+const setsOf = (session: Session, exerciseId: string): LoggedSet[] =>
+  session.blocks.flatMap((b) => b.sets.filter((st) => st.exerciseId === exerciseId));
+
 export function getExerciseHistory(
   exerciseId: string,
   sessions: Session[]
 ): { session: Session; sets: LoggedSet[] }[] {
   const result: { session: Session; sets: LoggedSet[] }[] = [];
-  const sorted = [...sessions].sort((a, b) => b.startTime.localeCompare(a.startTime));
-  for (const s of sorted) {
-    const sets = s.blocks.flatMap((b) => b.sets.filter((st) => st.exerciseId === exerciseId));
+  for (const s of newestFirst(sessions)) {
+    const sets = setsOf(s, exerciseId);
     if (sets.length > 0) {
       result.push({ session: s, sets });
     }
@@ -170,13 +198,16 @@ export function getExerciseHistory(
 export function getLastExercisePerformance(
   exerciseId: string,
   sessions: Session[],
-  excludeSessionId?: string
+  excludeSessionId?: string,
+  /** Qué serie alcanza para tomar esa sesión en cuenta (por defecto, cualquiera). */
+  isUseful: (set: LoggedSet) => boolean = () => true
 ): { session: Session; sets: LoggedSet[] } | null {
-  const filtered = excludeSessionId
-    ? sessions.filter((s) => s.id !== excludeSessionId)
-    : sessions;
-  const history = getExerciseHistory(exerciseId, filtered);
-  return history.length > 0 ? history[0] : null;
+  for (const session of newestFirst(sessions)) {
+    if (session.id === excludeSessionId) continue;
+    const sets = setsOf(session, exerciseId);
+    if (sets.some(isUseful)) return { session, sets };
+  }
+  return null;
 }
 
 export function computeExerciseRecords(sessions: Session[]): Record<string, ExerciseRecord> {
@@ -268,7 +299,15 @@ export function computeExerciseSuggestion(
 ): ExerciseSuggestion {
   const t = APP_COPY[language].suggestion;
   const fw = (w: number | null) => formatWeight(w, language);
-  const last = getLastExercisePerformance(exercise.id, sessions, excludeSessionId);
+  // Una sesión que quedó sin el dato principal (serie "a confirmar") no sirve para sugerir:
+  // sin peso anotado, una máquina terminaba recomendada con "peso corporal".
+  const last = getLastExercisePerformance(exercise.id, sessions, excludeSessionId, (s) =>
+    exercise.measureType === 'time'
+      ? s.durationSec !== null
+      : exercise.equipment === 'peso_corporal'
+        ? s.reps !== null
+        : s.weightKg !== null
+  );
   if (!last || last.sets.length === 0) {
     const repLabel =
       exercise.measureType === 'time'
@@ -288,31 +327,45 @@ export function computeExerciseSuggestion(
   const sets = last.sets;
   const weightedSets = sets.filter((s) => s.weightKg !== null);
   const topWeight = weightedSets.reduce((max, s) => Math.max(max, s.weightKg ?? 0), 0);
+  const hadPain = sets.some((s) => s.fatigue === 'pain');
 
   if (exercise.measureType === 'time') {
     const maxSec = sets.reduce((m, s) => Math.max(m, s.durationSec ?? 0), 0);
     return {
       exerciseId: exercise.id,
       recommendedWeightKg: topWeight > 0 ? topWeight : null,
-      recommendedReps: `${Math.max(maxSec + 5, exercise.defaultTimeSec ?? 30)} s`,
-      reason: t.time(maxSec),
+      recommendedReps: hadPain
+        ? `${maxSec} s`
+        : `${Math.max(maxSec + 5, exercise.defaultTimeSec ?? 30)} s`,
+      reason: hadPain ? t.pain : t.time(maxSec),
       action: 'maintain',
     };
   }
 
   if (exercise.equipment === 'peso_corporal' && topWeight === 0) {
     const maxReps = sets.reduce((m, s) => Math.max(m, s.reps ?? 0), 0);
+    if (hadPain) {
+      return {
+        exerciseId: exercise.id,
+        recommendedWeightKg: 0,
+        recommendedReps: t.reps(maxReps),
+        reason: t.pain,
+        action: 'maintain',
+      };
+    }
+    // El consejo de asistidas y jalón es para dominadas, no para abdominales o step.
+    const needsHelp =
+      exercise.primaryMuscle === 'espalda' && maxReps < Math.min(5, exercise.defaultRepMin ?? 5);
     return {
       exerciseId: exercise.id,
       recommendedWeightKg: 0,
-      recommendedReps: maxReps < 5 ? t.bodyweightAssisted : t.reps(maxReps + 1),
-      reason: maxReps < 5 ? t.bodyweightLow(maxReps) : t.bodyweightNext(maxReps),
+      recommendedReps: needsHelp ? t.bodyweightAssisted : t.reps(maxReps + 1),
+      reason: needsHelp ? t.bodyweightLow(maxReps) : t.bodyweightNext(maxReps),
       action: 'maintain',
     };
   }
 
   const setsAtTopWeight = sets.filter((s) => s.weightKg === topWeight);
-  const hadPain = sets.some((s) => s.fatigue === 'pain');
   const hadFailedTop = setsAtTopWeight.some(
     (s) => s.rir === 'fail' || (s.reps !== null && s.reps < Math.max(4, targetMin - 3))
   );
@@ -560,7 +613,8 @@ export function getWeeklyWeightAverage(measurements: BodyMeasurement[]): {
   if (sorted.length === 0) return { average: null, count: 0, fastedOnly: false };
 
   const latestDate = new Date(sorted[0].date).getTime();
-  const weekEntries = sorted.filter((m) => latestDate - new Date(m.date).getTime() <= 7 * 86400000);
+  // 7 días contando el último: con "<=" entraba también el mismo día de la semana anterior.
+  const weekEntries = sorted.filter((m) => latestDate - new Date(m.date).getTime() < 7 * 86400000);
   const fastedEntries = weekEntries.filter((m) => m.conditions.fasting && m.conditions.morning);
   const source = fastedEntries.length > 0 ? fastedEntries : weekEntries;
 

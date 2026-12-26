@@ -15,6 +15,9 @@ interface SetEditorProps {
   onDone: () => void;
 }
 
+/** Solo lo que puede ser un número: "80 kg" queda en "80". */
+const digits = (text: string) => text.replace(/[^\d.,]/g, '');
+
 const parse = (text: string): number | null => {
   const n = Number(text.trim().replace(',', '.'));
   return text.trim() === '' || !Number.isFinite(n) || n < 0 ? null : n;
@@ -28,7 +31,8 @@ export function SetEditor({ store, language, sessionId, block, set, exercise, on
   const t = APP_COPY[language];
   const c = t.setEditor;
   const isTime = exercise?.measureType === 'time';
-  const [weight, setWeight] = useState(set.weightKg === null ? '' : String(set.weightKg));
+  const show = (n: number) => (language === 'es' ? String(n).replace('.', ',') : String(n));
+  const [weight, setWeight] = useState(set.weightKg === null ? '' : show(set.weightKg));
   const [amount, setAmount] = useState(String((isTime ? set.durationSec : set.reps) ?? ''));
   const [rir, setRir] = useState<RirOption | null>(set.rir);
   const [fatigue, setFatigue] = useState<FatigueType | null>(set.fatigue);
@@ -37,10 +41,13 @@ export function SetEditor({ store, language, sessionId, block, set, exercise, on
 
   const smallStep = exercise?.equipment === 'mancuernas' && (parse(weight) ?? 0) < 10 ? 1 : 2.5;
   const stepWeight = (delta: number) =>
-    setWeight(String(Math.min(600, Math.max(0, Math.round(((parse(weight) ?? 0) + delta) * 4) / 4))));
+    setWeight(show(Math.min(600, Math.max(0, Math.round(((parse(weight) ?? 0) + delta) * 4) / 4))));
   const amountStep = isTime ? 5 : 1;
   const stepAmount = (delta: number) =>
     setAmount(String(Math.max(amountStep, Math.round(parse(amount) ?? 0) + delta)));
+
+  // Algo escrito que no es un número ("22,,5") no se guarda como dato faltante.
+  const invalid = [weight, amount].some((v) => v.trim() !== '' && parse(v) === null);
 
   const save = () => {
     const w = parse(weight);
@@ -76,7 +83,7 @@ export function SetEditor({ store, language, sessionId, block, set, exercise, on
         <div className="section-label" style={{ margin: 0 }}>{t.hoy.weight}</div>
         <div className="weight-stepper-grid">
           {stepButton('-5', c.less(5), () => stepWeight(-5))}
-          {stepButton(`-${smallStep}`, c.less(smallStep), () => stepWeight(-smallStep))}
+          {stepButton(`-${show(smallStep)}`, c.less(smallStep), () => stepWeight(-smallStep))}
           <label className="solid-metric-box">
             <input
               className="set-editor-input"
@@ -85,11 +92,11 @@ export function SetEditor({ store, language, sessionId, block, set, exercise, on
               placeholder="?"
               value={weight}
               onFocus={(e) => e.target.select()}
-              onChange={(e) => setWeight(e.target.value)}
+              onChange={(e) => setWeight(digits(e.target.value))}
             />
             <span className="solid-unit">kg</span>
           </label>
-          {stepButton(`+${smallStep}`, c.more(smallStep), () => stepWeight(smallStep))}
+          {stepButton(`+${show(smallStep)}`, c.more(smallStep), () => stepWeight(smallStep))}
           {stepButton('+5', c.more(5), () => stepWeight(5))}
         </div>
       </div>
@@ -112,7 +119,7 @@ export function SetEditor({ store, language, sessionId, block, set, exercise, on
               placeholder="?"
               value={amount}
               onFocus={(e) => e.target.select()}
-              onChange={(e) => setAmount(e.target.value)}
+              onChange={(e) => setAmount(digits(e.target.value))}
             />
             <span className="solid-unit">{isTime ? t.hoy.unitSeconds : t.hoy.unitReps}</span>
           </label>
@@ -194,7 +201,7 @@ export function SetEditor({ store, language, sessionId, block, set, exercise, on
             <Trash2 size={18} /> {c.delete}
           </button>
         )}
-        <button type="button" className="btn btn-lg btn-primary" onClick={save}>
+        <button type="button" className="btn btn-lg btn-primary" disabled={invalid} onClick={save}>
           <Check size={18} /> {c.save}
         </button>
       </div>

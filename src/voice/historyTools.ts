@@ -216,7 +216,8 @@ const SPLIT_WORDS: Record<string, Session['splitGroup']> = {
   completo: 'full',
 };
 
-function matchesDay(session: Session, query: string): boolean {
+/** ¿El día (de una sesión o de la rutina) es el que nombró? "superior B", "piernas"… */
+export function matchesDay(session: Pick<Session, 'routineDayName' | 'splitGroup'>, query: string): boolean {
   const q = normalizeText(query);
   if (!q) return true;
   const name = normalizeText(session.routineDayName);

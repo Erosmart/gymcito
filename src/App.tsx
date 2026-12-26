@@ -82,6 +82,10 @@ function AppContent() {
   const auth = useAuth();
   const [guest, setGuest] = useState(readGuestFlag);
   const [screen, setScreen] = useState<'landing' | 'auth' | 'onboarding'>('landing');
+  /** Con qué formulario abre el login: "Empezar" crea cuenta, "Iniciar sesión" entra. */
+  const [authMode, setAuthMode] = useState<'signIn' | 'signUp'>('signIn');
+  /** Se abrió el enlace del correo para cambiar la contraseña (con o sin sesión iniciada). */
+  const [resetLink, setResetLink] = useState(hasResetLink);
   // Desde Perfil se puede volver a ver la landing sin cerrar sesión.
   const [viewLanding, setViewLanding] = useState(false);
   // "Completá tu perfil" (Hoy o Perfil) reabre el onboarding en el primer paso sin responder.
@@ -159,9 +163,15 @@ function AppContent() {
     }
   }, [signedIn, guest]);
 
+  // Cada pestaña abre desde arriba, no a la altura donde había quedado la anterior.
+  const openTab = (id: TabId) => {
+    setActiveTab(id);
+    window.scrollTo({ top: 0 });
+  };
+
   const handleStartDayFromRoutine = (dayId: string) => {
     setPreselectedDayId(dayId);
-    setActiveTab('hoy');
+    openTab('hoy');
   };
 
   const finishOnboarding = (split: SplitPreference) => {
@@ -193,6 +203,25 @@ function AppContent() {
     );
   }
 
+  if (resetLink && auth.status !== 'disabled') {
+    return (
+      <AuthScreen
+        language={language}
+        onBack={() => setResetLink(false)}
+        onSignedIn={async () => {
+          if (guest) keepGuestDataOnSignIn();
+          const user = await auth.refresh();
+          if (user) setResetLink(false);
+          return user;
+        }}
+        onGuest={() => {
+          setResetLink(false);
+          if (!signedIn && !guest) enterAsGuest();
+        }}
+      />
+    );
+  }
+
   if (viewLanding) {
     return (
       <LandingPage
@@ -214,6 +243,7 @@ function AppContent() {
           onBack={() => setScreen('landing')}
           onSignedIn={auth.refresh}
           onGuest={enterAsGuest}
+          initialMode={authMode}
         />
       );
     }
@@ -221,7 +251,10 @@ function AppContent() {
       <LandingPage
         language={language}
         onToggleLanguage={toggleLanguage}
-        onStart={() => setScreen('auth')}
+        onStart={(intent) => {
+          setAuthMode(intent);
+          setScreen('auth');
+        }}
       />
     );
   }
@@ -274,10 +307,13 @@ function AppContent() {
   const showCoach = activeTab === 'hoy' && signedIn;
   // Un invitado pasa al login; lo cargado sin cuenta se sube al crearla.
   const requestSignIn = () => {
-    keepGuestDataOnSignIn();
+    // Con cuenta (sesión vencida) lo pendiente ya quedó anotado a su nombre.
+    if (guest) keepGuestDataOnSignIn();
     writeGuestFlag(false);
     setGuest(false);
+    setAuthMode('signIn');
     setScreen('auth');
+    void auth.refresh();
   };
 
   return (
@@ -362,7 +398,8 @@ function AppContent() {
               key={id}
               type="button"
               className={`nav-item ${isActive ? 'active' : ''}`}
-              onClick={() => setActiveTab(id)}
+              aria-current={isActive ? 'page' : undefined}
+              onClick={() => openTab(id)}
             >
               <Icon size={18} strokeWidth={isActive ? 2.2 : 1.9} aria-hidden="true" />
               <span>{label}</span>
@@ -378,6 +415,12 @@ function AppContent() {
 }
 
 const GUEST_KEY = 'gymcito_guest_v1';
+
+/** El enlace vuelve con `?token=` o, si venció, con `?error=INVALID_TOKEN`; lo lee AuthScreen. */
+function hasResetLink(): boolean {
+  const params = new URLSearchParams(window.location.search);
+  return Boolean(params.get('token')) || params.get('error') === 'INVALID_TOKEN';
+}
 
 function readGuestFlag(): boolean {
   try {

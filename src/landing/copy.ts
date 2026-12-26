@@ -260,7 +260,8 @@ export const COPY = {
           'Es una recomendación general, no una prescripción. Si tenés una lesión o una condición médica, consultá a un profesional antes de empezar.',
         choose: 'Empezar con este plan',
         routineNote: (name: string) => `Vas a arrancar con la rutina "${name}"; la podés cambiar en Rutina.`,
-        noRoutineNote: 'Todavía no hay una rutina cargada para esta división: guardamos tu preferencia.',
+        noRoutineNote:
+          'Todavía no hay una rutina cargada para esta división: guardamos tu preferencia. Mientras tanto usás la rutina activa; la podés cambiar en Rutina.',
         weekdays: ['L', 'M', 'M', 'J', 'V', 'S', 'D'],
         weekdaysLong: ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'],
         splits: {
@@ -588,7 +589,8 @@ export const COPY = {
           'This is a general recommendation, not a prescription. If you have an injury or a medical condition, check with a professional before you start.',
         choose: 'Start with this plan',
         routineNote: (name: string) => `You will start with the routine "${name}"; you can change it in Routine.`,
-        noRoutineNote: 'There is no routine for this split yet: we saved your preference.',
+        noRoutineNote:
+          'There is no routine for this split yet: we saved your preference. Until then you use the active routine; you can change it in Routine.',
         weekdays: ['M', 'T', 'W', 'T', 'F', 'S', 'S'],
         weekdaysLong: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
         splits: {

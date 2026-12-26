@@ -12,12 +12,14 @@ import {
 } from 'lucide-react';
 import { BottomSheet } from '../components/BottomSheet';
 import { TechniqueSheet, hasTechnique, techniqueLabel } from '../components/TechniquePanel';
+import { englishName, searchExercises } from '../data/exerciseSearch';
 import { APP_COPY, detectLanguage } from '../i18n/appCopy';
 import type { GymStore } from '../store/useGymStore';
 import type { AppLanguage, Exercise, MuscleGroup, SplitGroup } from '../types/gym';
 import {
   computeExerciseSuggestion,
   formatWeight,
+  getTodayISO,
   getRoutinePlannedSetsByMuscle,
   uid,
 } from '../utils/calculations';
@@ -39,7 +41,7 @@ const REP_RANGE_PRESETS: { min: number; max: number; label: string }[] = [
 const TIME_PRESETS = [20, 30, 45, 60];
 
 export function RutinaScreen({ store, onStartDay, language }: RutinaScreenProps) {
-  const { state, activeRoutine } = store;
+  const { state, activeRoutine, activeSession } = store;
   const lang = language ?? detectLanguage(state.profile.language);
   const t = APP_COPY[lang];
   const ru = t.rutina;
@@ -76,16 +78,10 @@ export function RutinaScreen({ store, onStartDay, language }: RutinaScreenProps)
   );
 
   const catalogFiltered = useMemo(() => {
-    const q = exSearch.trim().toLowerCase();
-    return state.exercises.filter((e) => {
-      const matchM = exMuscleFilter === 'all' || e.primaryMuscle === exMuscleFilter;
-      const matchQ =
-        !q ||
-        e.name.toLowerCase().includes(q) ||
-        t.muscles[e.primaryMuscle].toLowerCase().includes(q);
-      return matchM && matchQ;
-    });
-  }, [state.exercises, exSearch, exMuscleFilter, t]);
+    return searchExercises(state.exercises, exSearch).filter(
+      (e) => exMuscleFilter === 'all' || e.primaryMuscle === exMuscleFilter
+    );
+  }, [state.exercises, exSearch, exMuscleFilter]);
 
   const handleSelectRoutine = (id: string) => {
     store.setActiveRoutine(id);
@@ -100,7 +96,7 @@ export function RutinaScreen({ store, onStartDay, language }: RutinaScreenProps)
     store.addRoutine({
       name: newRoutineName.trim(),
       description: newRoutineDesc.trim() || ru.customRoutine,
-      startDate: new Date().toISOString().slice(0, 10),
+      startDate: getTodayISO(),
       days: [
         { id: d1, name: ru.defaultDay1, splitGroup: 'upper' as SplitGroup, order: 1, exercises: [] },
         { id: uid('day'), name: ru.defaultDay2, splitGroup: 'lower' as SplitGroup, order: 2, exercises: [] },
@@ -124,6 +120,18 @@ export function RutinaScreen({ store, onStartDay, language }: RutinaScreenProps)
   if (!activeRoutine || !currentDay) {
     return null;
   }
+
+  /** Un día no puede quedar sin nombre: vuelve a "Día 1", "Día 2"… */
+  const ensureDayName = () => {
+    if (currentDay.name.trim()) return;
+    const number = activeRoutine.days.findIndex((d) => d.id === currentDay.id) + 1;
+    store.renameRoutineDay(
+      activeRoutine.id,
+      currentDay.id,
+      `${ru.dayChip} ${number}`,
+      currentDay.splitGroup
+    );
+  };
 
   return (
     <div className="stack-md">
@@ -167,7 +175,10 @@ export function RutinaScreen({ store, onStartDay, language }: RutinaScreenProps)
           <button
             type="button"
             className={`btn btn-sm ${editing ? 'btn-primary' : 'btn-glass'}`}
-            onClick={() => setEditing((v) => !v)}
+            onClick={() => {
+              ensureDayName();
+              setEditing((v) => !v);
+            }}
           >
             {editing ? <Check size={15} /> : <Edit3 size={15} />}
             {editing ? ru.done : ru.edit}
@@ -240,7 +251,7 @@ export function RutinaScreen({ store, onStartDay, language }: RutinaScreenProps)
               className="btn btn-sm btn-primary"
               onClick={() => onStartDay(currentDay.id)}
             >
-              <Play size={14} fill="currentColor" /> {ru.train}
+              <Play size={14} fill="currentColor" /> {activeSession ? ru.goToSession : ru.train}
             </button>
           </div>
         ) : (
@@ -257,6 +268,7 @@ export function RutinaScreen({ store, onStartDay, language }: RutinaScreenProps)
                     currentDay.splitGroup
                   )
                 }
+                onBlur={ensureDayName}
                 aria-label={ru.dayNameAria}
               />
               {activeRoutine.days.length > 1 && (
@@ -282,7 +294,7 @@ export function RutinaScreen({ store, onStartDay, language }: RutinaScreenProps)
                   key={sp}
                   type="button"
                   className={`chip ${currentDay.splitGroup === sp ? 'active' : ''}`}
-                  style={{ minHeight: 32, padding: '4px 10px', fontSize: 12 }}
+                  style={{ minHeight: 44, padding: '4px 12px', fontSize: 12 }}
                   onClick={() =>
                     store.renameRoutineDay(activeRoutine.id, currentDay.id, currentDay.name, sp)
                   }
@@ -292,6 +304,12 @@ export function RutinaScreen({ store, onStartDay, language }: RutinaScreenProps)
               ))}
             </div>
           </div>
+        )}
+
+        {!editing && activeSession && (
+          <p className="text-xs text-muted" style={{ margin: 0 }}>
+            {ru.openSession(activeSession.routineDayName)}
+          </p>
         )}
 
         <div className="stack-xs">
@@ -305,6 +323,7 @@ export function RutinaScreen({ store, onStartDay, language }: RutinaScreenProps)
             const ex = exMap.get(planned.exerciseId);
             if (!ex) return null;
             const sug = computeExerciseSuggestion(ex, state.sessions, undefined, lang);
+            const english = englishName(ex, lang);
 
             return (
               <div
@@ -318,6 +337,7 @@ export function RutinaScreen({ store, onStartDay, language }: RutinaScreenProps)
                       {idx + 1}. {ex.name}
                     </div>
                     <div className="text-xs text-muted">
+                      {english ? `${english} · ` : ''}
                       {t.muscles[ex.primaryMuscle]}
                       {planned.notes ? ` · ${planned.notes}` : ''}
                     </div>
@@ -352,13 +372,15 @@ export function RutinaScreen({ store, onStartDay, language }: RutinaScreenProps)
                   </div>
                 ) : (
                   <div className="stack-xs" style={{ marginTop: 4 }}>
-                    <div className="row-between">
+                    <div className="row-between" style={{ flexWrap: 'wrap' }}>
                       <div className="row-center">
                         <span className="text-xs text-muted">{ru.setsLabel}</span>
                         <button
                           type="button"
                           className="btn btn-sm btn-solid"
-                          style={{ minWidth: 34, padding: '4px 8px' }}
+                          style={{ minWidth: 44, minHeight: 44, padding: '4px 8px' }}
+                          aria-label={ru.fewerSets(ex.name)}
+                          disabled={planned.sets <= 1}
                           onClick={() =>
                             store.updatePlannedExercise(
                               activeRoutine.id,
@@ -374,7 +396,9 @@ export function RutinaScreen({ store, onStartDay, language }: RutinaScreenProps)
                         <button
                           type="button"
                           className="btn btn-sm btn-solid"
-                          style={{ minWidth: 34, padding: '4px 8px' }}
+                          style={{ minWidth: 44, minHeight: 44, padding: '4px 8px' }}
+                          aria-label={ru.moreSets(ex.name)}
+                          disabled={planned.sets >= 8}
                           onClick={() =>
                             store.updatePlannedExercise(
                               activeRoutine.id,
@@ -393,6 +417,8 @@ export function RutinaScreen({ store, onStartDay, language }: RutinaScreenProps)
                         <button
                           type="button"
                           className="btn btn-sm btn-glass"
+                          style={{ minHeight: 44 }}
+                          aria-label={ru.changeRest(ex.name, planned.restSec)}
                           onClick={() =>
                             store.updatePlannedExercise(
                               activeRoutine.id,
@@ -415,7 +441,7 @@ export function RutinaScreen({ store, onStartDay, language }: RutinaScreenProps)
                               key={sec}
                               type="button"
                               className={`chip ${planned.targetTimeSec === sec ? 'active' : ''}`}
-                              style={{ minHeight: 30, padding: '3px 10px', fontSize: 12 }}
+                              style={{ minHeight: 44, padding: '3px 12px', fontSize: 12 }}
                               onClick={() =>
                                 store.updatePlannedExercise(
                                   activeRoutine.id,
@@ -436,7 +462,7 @@ export function RutinaScreen({ store, onStartDay, language }: RutinaScreenProps)
                                 key={rng.label}
                                 type="button"
                                 className={`chip ${active ? 'active' : ''}`}
-                                style={{ minHeight: 30, padding: '3px 10px', fontSize: 12 }}
+                                style={{ minHeight: 44, padding: '3px 12px', fontSize: 12 }}
                                 onClick={() =>
                                   store.updatePlannedExercise(
                                     activeRoutine.id,
@@ -457,6 +483,7 @@ export function RutinaScreen({ store, onStartDay, language }: RutinaScreenProps)
                         <button
                           type="button"
                           className="btn btn-sm btn-glass"
+                          style={{ minHeight: 44 }}
                           disabled={idx === 0}
                           aria-label={ru.moveUp}
                           onClick={() =>
@@ -468,6 +495,7 @@ export function RutinaScreen({ store, onStartDay, language }: RutinaScreenProps)
                         <button
                           type="button"
                           className="btn btn-sm btn-glass"
+                          style={{ minHeight: 44 }}
                           disabled={idx === currentDay.exercises.length - 1}
                           aria-label={ru.moveDown}
                           onClick={() =>
@@ -481,6 +509,7 @@ export function RutinaScreen({ store, onStartDay, language }: RutinaScreenProps)
                       <button
                         type="button"
                         className="btn btn-sm btn-danger"
+                        style={{ minHeight: 44 }}
                         onClick={() =>
                           store.removeExerciseFromDay(activeRoutine.id, currentDay.id, planned.id)
                         }
@@ -574,12 +603,21 @@ export function RutinaScreen({ store, onStartDay, language }: RutinaScreenProps)
                     targetTimeSec: ex.defaultTimeSec,
                     restSec: ex.defaultRestSec ?? 90,
                   });
+                  setExSearch('');
                   setShowAddExSheet(false);
                 }}
               >
                 <div>
                   <div className="font-bold text-sm">{ex.name}</div>
-                  <div className="text-xs text-muted">{t.muscles[ex.primaryMuscle]}</div>
+                  <div className="text-xs text-muted">
+                    {[
+                      englishName(ex, lang),
+                      t.muscles[ex.primaryMuscle],
+                      currentDay.exercises.some((p) => p.exerciseId === ex.id) ? ru.inThisDay : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </div>
                 </div>
                 <Plus size={17} color="var(--accent-primary)" />
               </button>

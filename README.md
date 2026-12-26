@@ -30,12 +30,12 @@ Real captures are not in the repo yet. Replace each row with a picture from the 
 - **Hoy.** Start the day’s session, pick an exercise in any order, and swap when a machine is busy. Each set can have its own weight. Big buttons, a rest timer, and a wake lock so the screen stays on. At the end of an exercise: effort from 1 to 10 and whether you liked it. The next-weight suggestion uses that score (a light effort with the planned reps done is a reason to go up). Daily protein (yes/no against a goal of 1.6 to 2.2 g per kg) and creatine (yes/no). Whey timing for the session.
 - **Rutina.** The weekly plan, and a way to start a day from it.
 - **Ejercicios.** Catalog, history, records, and average effort.
-- **Progreso.** Charts for working weight, estimated 1RM, and reps, plus session trends for sets, duration, exhaustion, and average effort. A set can be marked with what limited it, including pain, so that note is not lost inside a normal “hard” rating.
+- **Progreso.** Finished sessions can be corrected: edit, delete or add sets and exercises. Charts for working weight, estimated 1RM, and reps, plus session trends for sets, duration, exhaustion, and average effort. A set can be marked with what limited it, including pain, so that note is not lost inside a normal “hard” rating.
 - **Cuerpo.** Body weight, circumferences, photos, and the measurement conditions (morning, fasted, and so on).
 - **Perfil.** Name, height, goal, training days, language, JSON backup export and import, and sign-out.
 - **Account or guest.** Email and password sign-in. “Try without an account” keeps data in that browser only. Google appears only if it is configured on the backend (it is commented out in `amplify.jsonc`).
 - **Offline.** A service worker (production builds) caches the app. Writes go to `localStorage` first. When you are signed in, a pending flag is uploaded after the network returns.
-- **Voice coach (in progress).** An ElevenLabs real-time conversational coach, reached through a small Node `/api` route on Amplify. Only a signed-in user can call it. The December sessions that shaped the app were dictated in chat, not through this route. Do not treat the coach as finished until a spoken set is confirmed on screen.
+- **Voice coach.** An ElevenLabs real-time conversational coach, reached through a small Node `/api` route on Amplify. Only a signed-in user can call it. The December sessions that shaped the app were dictated in chat, not through this route. It saves the set and says back what it saved. Any set can be fixed or deleted afterwards by hand.
 
 Wearable heart rate and a smart scale are marked “Próximamente” on the landing page. They are not implemented.
 
@@ -57,7 +57,7 @@ flowchart TB
     Host[Static hosting]
     Auth[Email and password sign-in]
     DB[(Postgres user_state\nrow level security\nrevision)]
-    API["Node /api\nsigned-in users only\nvoice coach, in progress"]
+    API["Node /api\nsigned-in users only\nvoice coach"]
   end
 
   EL[ElevenLabs conversational voice]
@@ -70,7 +70,7 @@ flowchart TB
   API --> EL
 ```
 
-`user_state` holds the whole app state (`jsonb`) plus a `revision` integer. A save updates the row only if `revision` is still the one this device last read. If another device wrote first, this device adopts the cloud row instead of overwriting it.
+`user_state` holds the whole app state (`jsonb`) plus a `revision` integer. A save updates the row only if `revision` is still the one this device last read. If another device wrote first, the two copies are merged by id, so neither one loses logged sets, and the save is retried.
 
 ## AWS services
 
@@ -79,7 +79,7 @@ flowchart TB
 | Amplify Gen 3 hosting | Builds the Vite app (`npm ci`, `npm run build`) and serves `dist/`, with SPA fallback to `index.html` |
 | Amplify managed Postgres | Table `user_state`, created by `migrations/20261214190017_create_user_state.sql` |
 | Amplify email sign-in | Email and password, minimum 8 characters, on the same backend |
-| Node `/api` on Amplify | In progress. Holds the ElevenLabs call so the API key never ships to the browser, and checks that the caller is signed in |
+| Node `/api` on Amplify | Holds the ElevenLabs call so the API key never ships to the browser, and checks that the caller is signed in |
 
 ElevenLabs is not an AWS service. It is called only from that server route.
 
@@ -168,13 +168,13 @@ The backend URL is the one Amplify prints for the environment (see `docs/03-BACK
 - **Row level security** is on for `user_state`. `select`, `insert`, `update`, and `delete` are granted only to `authenticated`, and only where `owner_id` equals `(select auth.uid())`. A visitor without a session has no grant on the table. Deleting the auth user deletes the row.
 - **The publishable key is public.** It is embedded at build time. It cannot skip row level security. The service role is not in the browser. The import script is the only place that uses it, and only on a machine that already has AWS credentials.
 - **Secrets stay off the client and out of git.** `.env`, `.env.*`, `.secrets/`, and `private/` are gitignored. `amplify.jsonc` holds no keys. Set secrets with `aws amplifygen3 var set NAME value --secret`. The ElevenLabs API key belongs on the `/api` route, not in the Vite bundle.
-- **A parsed voice command is not saved by itself.** The coach is still in progress. When it lands, the set it understood has to be confirmed with a tap before it is written. That rule is in `docs/04-VOZ-Y-ASISTENTE.md`.
+- **The coach can only touch the signed-in user’s log.** Its tools run in the browser on the same store the buttons use. It repeats back what it saved, and every set can be edited or deleted by hand.
 
 ## Cost to run
 
 Hosting, email sign-in, and managed Postgres are Amplify services. This entry is meant to stay on the **Amplify free tier**. Nothing in the repo can see which plan the AWS account is actually on. Confirm that on the [Amplify pricing page](https://aws.amazon.com/amplify/pricing/) and in the account before you quote a number. Do not estimate this app from Cost Explorer: that view is the whole account.
 
-ElevenLabs is billed by usage, outside AWS. The voice coach is in progress, so there is no usage figure to report yet. A guest who never signs in does not call the database or `/api`.
+ElevenLabs is billed by usage, outside AWS. There is no usage figure to report yet. A guest who never signs in does not call the database or `/api`.
 
 [TODO: paste the plan name and any non-zero line the submission form asks for, after you have checked the account. Do not invent a dollar amount.]
 

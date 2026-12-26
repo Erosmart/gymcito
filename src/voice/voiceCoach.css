@@ -154,6 +154,13 @@
   animation: voiceCoachIn 0.18s ease-out;
 }
 
+/* Pantallas bajas (celular acostado): el panel se desplaza por dentro en vez de salirse por arriba. */
+.voice-coach--floating .voice-coach__panel {
+  max-height: calc(100vh - var(--nav-height) - 120px - env(safe-area-inset-bottom, 0px));
+  max-height: calc(100dvh - var(--nav-height) - 120px - env(safe-area-inset-bottom, 0px));
+  overflow-y: auto;
+}
+
 .voice-coach--inline .voice-coach__panel {
   width: 100%;
 }
@@ -278,6 +285,7 @@
 
 .voice-coach__transcript {
   max-height: 34vh;
+  flex-shrink: 0;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -336,7 +344,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 14px;
   border-radius: var(--radius-pill);
   border: none;

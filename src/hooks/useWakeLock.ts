@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 interface WakeLockSentinelLike {
   released: boolean;
   release: () => Promise<void>;
+  addEventListener: (type: 'release', listener: () => void) => void;
 }
 
 export function useWakeLock(active: boolean) {
@@ -14,6 +15,7 @@ export function useWakeLock(active: boolean) {
 
     async function acquire() {
       if (!active) return;
+      if (sentinelRef.current && !sentinelRef.current.released) return;
       const nav = navigator as Navigator & {
         wakeLock?: { request: (type: 'screen') => Promise<WakeLockSentinelLike> };
       };
@@ -26,6 +28,10 @@ export function useWakeLock(active: boolean) {
         }
         sentinelRef.current = sentinel;
         setLocked(true);
+        // El sistema puede soltarlo solo (batería baja, app en segundo plano).
+        sentinel.addEventListener('release', () => {
+          if (sentinelRef.current === sentinel) setLocked(false);
+        });
       } catch {
         setLocked(false);
       }

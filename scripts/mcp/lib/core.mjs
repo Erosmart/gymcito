@@ -3,7 +3,8 @@
 // Arma sesiones y mediciones con la MISMA forma que guarda la app (src/types/gym.ts y
 // src/store/useGymStore.ts) y aplica una versión mínima de `normalizeState`. Es JS plano a
 // propósito (sin paso de build), así que lo que necesita de src/ está portado acá:
-//   - matchExercise / normalizeText  ← src/voice/matchExercise.ts
+//   - matchExercise / normalizeText  ← src/voice/matchExercise.ts (sin los apodos, los nombres en
+//     inglés ni el desempate por plan de la app: acá, ante la duda, se devuelven candidatos)
 //   - uid / getTodayISO              ← src/utils/calculations.ts
 //   - normalizeState (parte mínima)  ← src/store/useGymStore.ts
 // Si cambian esos archivos, revisá que esto siga igual.

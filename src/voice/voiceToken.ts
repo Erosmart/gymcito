@@ -24,6 +24,8 @@ export type VoiceTokenResult =
 const DEFAULT_TTL_MS = 60_000;
 const MAX_TTL_MS = 5 * 60_000;
 const SAFETY_MARGIN_MS = 60_000;
+/** Con mala señal el pedido puede quedar colgado: el servidor contesta (bien o mal) antes de esto. */
+const FETCH_TIMEOUT_MS = 20_000;
 
 const cache: Record<CredentialMode, { credential: VoiceCredential; expiresAt: number } | null> = {
   voice: null,
@@ -31,13 +33,15 @@ const cache: Record<CredentialMode, { credential: VoiceCredential; expiresAt: nu
 };
 const inflight: Record<CredentialMode, Promise<VoiceTokenResult> | null> = { voice: null, text: null };
 
-export async function readAccessToken(): Promise<string | null> {
-  if (!BACKEND_ENABLED) return null;
+/** El JWT de la sesión. `failed`: no se pudo consultar (sin señal), que no es lo mismo que no tener cuenta. */
+export async function readAccessToken(): Promise<{ jwt: string | null; failed: boolean }> {
+  if (!BACKEND_ENABLED) return { jwt: null, failed: false };
   try {
-    const { data } = await backend().auth.getSession();
-    return data?.session?.access_token ?? null;
+    const { data, error } = await backend().auth.getSession();
+    const jwt = data?.session?.access_token ?? null;
+    return { jwt, failed: !jwt && Boolean(error) };
   } catch {
-    return null;
+    return { jwt: null, failed: true };
   }
 }
 
@@ -67,12 +71,17 @@ async function fetchCredential(mode: CredentialMode): Promise<
 > {
   if (!BACKEND_ENABLED) return { ok: false, error: 'no_backend' };
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return { ok: false, error: 'offline' };
-  const jwt = await readAccessToken();
-  if (!jwt) return { ok: false, error: 'signed_out' };
+  const { jwt, failed } = await readAccessToken();
+  if (!jwt) {
+    return { ok: false, error: !failed ? 'signed_out' : navigator.onLine === false ? 'offline' : 'token_failed' };
+  }
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), FETCH_TIMEOUT_MS);
   try {
     const res = await fetch(mode === 'text' ? '/api/voice/token?mode=text' : '/api/voice/token', {
       headers: { authorization: `Bearer ${jwt}` },
       cache: 'no-store',
+      signal: abort.signal,
     });
     if (res.status === 401) return { ok: false, error: 'signed_out' };
     if (res.status === 429) return { ok: false, error: 'rate_limited' };
@@ -86,6 +95,8 @@ async function fetchCredential(mode: CredentialMode): Promise<
     return { ok: true, credential: { kind: 'token', token: body.token }, expiresInSec: body.expiresInSec };
   } catch {
     return { ok: false, error: navigator.onLine === false ? 'offline' : 'token_failed' };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
