@@ -201,6 +201,29 @@ const TOOLS = [
     parameters: { type: 'object', properties: {}, required: [] },
   },
   {
+    name: 'edit_set',
+    description:
+      'Corrige o borra series YA cargadas, de la sesión en curso o de una anterior. Mandá solo lo que ' +
+      'cambia: el resto queda igual. Sin exercise_name corrige el último ejercicio; sin set_number, la ' +
+      'última serie. Devuelve cómo estaba y cómo quedó.',
+    parameters: {
+      type: 'object',
+      properties: {
+        exercise_name: str('Ejercicio a corregir. Vacío para el último que se cargó.'),
+        set_number: int('Qué serie de ese ejercicio: 1 es la primera. Omitir para la última.'),
+        all_sets: bool('true si el cambio va en todas las series de ese ejercicio.'),
+        weight_kg: num('Peso correcto en kilos. Omitir si el peso estaba bien.'),
+        reps: int('Repeticiones correctas. Omitir si estaban bien.'),
+        duration_sec: int('Segundos correctos, solo en ejercicios por tiempo.'),
+        delete: bool('true para borrar la serie en vez de corregirla.'),
+        session_date: str(
+          'Fecha AAAA-MM-DD, solo para corregir una sesión anterior (sale de get_recent_sessions).'
+        ),
+      },
+      required: [],
+    },
+  },
+  {
     name: 'finish_session',
     description:
       'Termina la sesión en curso y la guarda. Antes de llamarla confirmá con el usuario que quiere ' +
@@ -291,7 +314,10 @@ Cómo anotar:
 - Si falta un dato, preguntá SOLO ese dato, de a uno: "¿Cuántas repes?", "¿Con cuánto peso?". Si sirve el sugerido, ofrecelo: "¿Con 40 como la última vez?".
 - Si el ejercicio es ambiguo, log_sets devuelve candidatos: preguntá cuál nombrando dos o tres.
 - Guía de esfuerzo: muy fácil 1-3, cómodo 4-6, agotado pero con resto 7, llegó justo 8-9, al fallo 10. Si no quiere contestar, seguí.
-- Si dice que se equivocó, usá undo_last_set y volvé a cargar lo correcto.
+- Si se equivocó en un dato ya cargado, corregilo con edit_set mandando solo lo que cambia: "no, eran ocho" → reps 8 en la última; "la segunda fue con cuarenta" → set_number 2, weight_kg 40; "eran todas con treinta" → all_sets true, weight_kg 30. Si no queda claro qué serie o qué dato, preguntá eso solo. Después decí cómo quedó.
+- Para corregir otro día ("el martes puse mal la prensa"), buscá la fecha con get_recent_sessions y pasala en session_date.
+- Si cargó un ejercicio por otro, borrá esas series con edit_set (all_sets y delete en true) y cargalas con log_sets en el correcto. Para borrar más de una serie, confirmá antes.
+- El esfuerzo se corrige con rate_exercise. "Borrá la última" es undo_last_set.
 - También podés anotar el peso corporal (log_body_weight), si llegó a la proteína del día (log_protein) y si tomó la creatina (log_creatine).
 
 Estilo:

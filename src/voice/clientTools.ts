@@ -390,8 +390,15 @@ export function createClientTools(
     const remembered = memory.blocks.get(exercise.id);
     let blockId: string;
     let already = 0;
+    // Un bloque recordado que ya no está en la sesión (se borró a mano) no recibe series nuevas.
+    const pendingBlock = remembered && memory.createdBlocks.get(remembered.blockId);
+    const stillThere =
+      remembered &&
+      (storeBlocks.some((b) => b.id === remembered.blockId) ||
+        (pendingBlock && Date.now() - new Date(pendingBlock.startedAt).getTime() < 3000));
     if (
       remembered &&
+      stillThere &&
       remembered.sessionId === sessionId &&
       memory.lastBlock?.blockId === remembered.blockId
     ) {
@@ -449,7 +456,7 @@ export function createClientTools(
       missing_fields: [...missing],
       hint:
         missing.size > 0
-          ? 'Se guardó marcado "a confirmar". Preguntá el dato que falta y, si lo dice, usá undo_last_set y volvé a cargar.'
+          ? 'Se guardó marcado "a confirmar". Preguntá el dato que falta y, si lo dice, completalo con edit_set.'
           : 'Confirmá en una frase y preguntá cómo lo sintió (1 a 10) y si le gustó.',
     });
   };
@@ -514,6 +521,105 @@ export function createClientTools(
       if (remembered?.blockId === block.id) remembered.setsCount = block.sets.length - 1;
     }
     return ok({ removed: { exercise: ex?.name ?? null, set: formatSets([set], ex) } });
+  };
+
+  /** Corrige o borra series ya cargadas, de la sesión en curso o de una anterior. */
+  const edit_set: ClientToolHandler = async (params) => {
+    const s = state();
+    const name = text(params.exercise_name);
+    const date = text(params.session_date);
+    const setsIn = (session: Session) => session.blocks.flatMap((b) => b.sets);
+
+    // Sesión: la de la fecha pedida, la que está en curso o la última con series.
+    const active = currentSession();
+    let candidates = date
+      ? s.sessions.filter((x) => x.date === date)
+      : active
+        ? [active]
+        : [...s.sessions].sort((a, b) => b.startTime.localeCompare(a.startTime));
+    candidates = candidates.filter((x) => setsIn(x).length > 0);
+    if (!date && !name) candidates = candidates.slice(0, 1);
+    if (candidates.length === 0) {
+      return fail(date ? 'no_session_on_that_date' : 'nothing_logged', {
+        hint: 'Con get_recent_sessions podés ver las fechas.',
+      });
+    }
+
+    // Ejercicio: se busca entre los que se hicieron en esas sesiones, no en todo el catálogo.
+    let exercise: Exercise | undefined;
+    if (name) {
+      const doneIds = new Set(candidates.flatMap((x) => setsIn(x).map((st) => st.exerciseId)));
+      const done = s.exercises.filter((e) => doneIds.has(e.id));
+      const match = matchExercise(name, done, []);
+      if (match.status !== 'match' || !match.exercise) {
+        return fail(match.status === 'ambiguous' ? 'ambiguous_exercise' : 'exercise_not_logged', {
+          candidates: match.candidates.map((e) => e.name),
+          logged: done.slice(0, 12).map((e) => e.name),
+        });
+      }
+      exercise = match.exercise;
+    }
+    const session = candidates.find((x) => !exercise || setsIn(x).some((st) => st.exerciseId === exercise!.id))!;
+    const all = setsIn(session);
+    if (!exercise) {
+      const last = [...all].sort((a, b) => a.timestamp.localeCompare(b.timestamp))[all.length - 1];
+      exercise = exerciseById(last.exerciseId);
+      if (!exercise) return fail('exercise_not_logged');
+    }
+    const ex = exercise;
+    const sets = all.filter((st) => st.exerciseId === ex.id);
+
+    // Serie: la que nombró, todas, o la última.
+    const setNumber = num(params.set_number);
+    const everySet = bool(params.all_sets) === true;
+    if (!everySet && setNumber !== null && !sets[Math.round(setNumber) - 1]) {
+      return fail('set_number_out_of_range', { exercise: ex.name, sets: formatSets(sets, ex) });
+    }
+    const targets = everySet
+      ? sets
+      : [setNumber !== null ? sets[Math.round(setNumber) - 1] : sets[sets.length - 1]];
+    const before = formatSets(targets, ex);
+    const store = getStore();
+    const info = { exercise: ex.name, session_date: session.date, session_day: session.routineDayName };
+
+    if (bool(params.delete) === true) {
+      targets.forEach((st) => store.removeLoggedSet(session.id, st.id));
+      const remembered = memory.blocks.get(ex.id);
+      if (remembered && remembered.sessionId === session.id) {
+        const inBlock = session.blocks.find((b) => b.id === remembered.blockId)?.sets ?? [];
+        remembered.setsCount = inBlock.filter((st) => !targets.includes(st)).length;
+      }
+      return ok({ ...info, deleted: before, sets_left: formatSets(sets.filter((st) => !targets.includes(st)), ex) });
+    }
+
+    const isTime = ex.measureType === 'time';
+    const weight = num(params.weight_kg);
+    const amount = isTime ? num(params.duration_sec) ?? num(params.reps) : num(params.reps);
+    if (weight === null && amount === null) {
+      return fail('missing_new_value', { ...info, sets: formatSets(sets, ex), hint: 'Preguntá cuál es el dato correcto.' });
+    }
+    if (weight !== null && (weight < 0 || weight > 600)) return fail('weight_out_of_range');
+    if (amount !== null && (amount < 0 || amount > (isTime ? 3600 : 200))) {
+      return fail(isTime ? 'duration_out_of_range' : 'reps_out_of_range');
+    }
+    const fixed = targets.map((st): LoggedSet => {
+      const next = {
+        ...st,
+        ...(weight !== null ? { weightKg: Math.round(weight * 4) / 4 } : {}),
+        ...(amount !== null ? (isTime ? { durationSec: Math.round(amount) } : { reps: Math.round(amount) }) : {}),
+      };
+      const incomplete =
+        (isTime ? next.durationSec : next.reps) === null ||
+        (!isTime && next.weightKg === null && ex.equipment !== 'peso_corporal');
+      return { ...next, toConfirm: incomplete, toConfirmReason: incomplete ? st.toConfirmReason : undefined };
+    });
+    fixed.forEach((st) => store.updateLoggedSet(session.id, st.id, st));
+    return ok({
+      ...info,
+      before,
+      after: formatSets(fixed, ex),
+      all_sets_now: formatSets(sets.map((st) => fixed.find((f) => f.id === st.id) ?? st), ex),
+    });
   };
 
   const finish_session: ClientToolHandler = async (params) => {
@@ -601,6 +707,7 @@ export function createClientTools(
     log_sets,
     rate_exercise,
     undo_last_set,
+    edit_set,
     finish_session,
     log_body_weight,
     log_protein,

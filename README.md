@@ -116,6 +116,7 @@ While training you can talk instead of tapping ("Hice press de pecho, 3 series d
 - `server/index.mjs`: tiny Node server for `/api`. `GET /api/voice/token` requires `Authorization: Bearer <user JWT>` (from `backend().auth.getSession()`), checks it by querying the backend as that user, then returns an ElevenLabs conversation token. The ElevenLabs key never reaches the browser. On Amplify it runs through `@aws-amplifygen3/adapter-nodejs` (see `deploy.build` in `amplify.jsonc`): `/api/*` goes to the server, everything else is served from `dist/`.
 - `scripts/create-voice-agent.mjs` (`npm run voice:agent`) creates or updates the agent and its tools. It reads the key from `.env.local` (`ELEVELAB_API_2`) and writes the agent id to `server/voice-agent.mjs` and `src/voice/agentConfig.ts`. The agent is private (needs a signed token) and only accepts the Amplify hosts and `localhost`.
 - Secret on Amplify: `ELEVENLABS_API_KEY`, set per environment with `aws amplifygen3 var set ELEVENLABS_API_KEY --secret --env <env>` (value piped on stdin). Production needs it too before its first voice deploy.
+- The agent is shared with the live site. When a change touches the tools or the prompt, run `npm run voice:agent` right after the production deploy, not before: the published app has to know the tool first. **Pending:** `edit_set` (fixing or deleting logged sets by voice). `npm run check:edit` tests it.
 
 Local: voice needs sign-in, so run the frontend with the backend variables, plus the API server in a second terminal:
 

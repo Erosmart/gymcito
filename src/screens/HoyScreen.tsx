@@ -28,6 +28,7 @@ import {
   X,
 } from 'lucide-react';
 import { BottomSheet } from '../components/BottomSheet';
+import { SetEditor } from '../components/SetEditor';
 import { TechniqueSheet, hasTechnique, techniqueLabel } from '../components/TechniquePanel';
 import { useRestTimer } from '../hooks/useRestTimer';
 import { useWakeLock } from '../hooks/useWakeLock';
@@ -130,7 +131,14 @@ interface PersistedDraftState {
   sessionId: string;
   activeDraft: ActiveBlockDraft | null;
   skippedIds: string[];
-  pendingRating?: { blockId: string; label: string } | null;
+  pendingRating?: PendingRating | null;
+}
+
+interface PendingRating {
+  blockId: string;
+  label: string;
+  /** Series planeadas del bloque: hacen falta para retomarlo si se deshace la última. */
+  targetSets?: number;
 }
 
 const DRAFT_STORAGE_KEY = 'gymcito_active_draft_v1';
@@ -271,9 +279,10 @@ export function HoyScreen({
   const [exhaustion, setExhaustion] = useState<number>(7);
 
   // Escala de esfuerzo: al cerrar cada bloque se pregunta cómo se sintió (1 a 10) y si gustó.
-  const [pendingRating, setPendingRating] = useState<{ blockId: string; label: string } | null>(
+  const [pendingRating, setPendingRating] = useState<PendingRating | null>(
     () => restored?.pendingRating ?? null
   );
+  const [editingSetId, setEditingSetId] = useState<string | null>(null);
   const [ratingEffort, setRatingEffort] = useState<number | null>(null);
   const [ratingEnjoyment, setRatingEnjoyment] = useState<Enjoyment | null>(null);
   const [sleepQuality, setSleepQuality] = useState<number>(7);
@@ -695,6 +704,7 @@ export function HoyScreen({
     setShowConfirmOptions(false);
     setPendingRating({
       blockId: draft.blockId,
+      targetSets: draft.targetSets,
       label: draft.exerciseIds
         .map((id) => exMap.get(id)?.name)
         .filter(Boolean)
@@ -897,6 +907,61 @@ export function HoyScreen({
     const ex = exMap.get(activeDraft.exerciseIds[prevIdx]);
     if (ex) preloadSetDefaults(ex, removed);
   };
+
+  /** Desde la escala de esfuerzo: saca la última serie y vuelve a la carga de ese ejercicio. */
+  const handleUndoFromRating = () => {
+    const block = activeSession?.blocks.find((b) => b.id === pendingRating?.blockId);
+    const removed = block?.sets[block.sets.length - 1];
+    if (!activeSession || !block || !removed) return;
+    // Se van el aviso de "bloque completado" y el mensaje de la serie.
+    store.removeLastSetFromBlock(activeSession.id, block.id, 2);
+    const sets = block.sets.slice(0, -1);
+    const round = removed.roundNumber ?? sets.length + 1;
+    setActiveDraft({
+      blockId: block.id,
+      mode: block.mode,
+      exerciseIds: block.exerciseIds,
+      targetSets: Math.max(pendingRating?.targetSets ?? round, round),
+      currentRound: round,
+      currentExerciseIdx: Math.max(0, block.exerciseIds.indexOf(removed.exerciseId)),
+      setsLogged: sets,
+    });
+    const ex = exMap.get(removed.exerciseId);
+    if (ex) preloadSetDefaults(ex, removed);
+    restTimer.stop();
+    setPendingRating(null);
+    setStep('log_set');
+  };
+
+  // Las series también cambian desde afuera de este panel (al corregir o borrar una, o por voz):
+  // el panel toma siempre las que quedaron guardadas.
+  useEffect(() => {
+    if (!activeSession || !activeDraft) return;
+    const block = activeSession.blocks.find((b) => b.id === activeDraft.blockId);
+    if (!block) {
+      setActiveDraft(null);
+      setStep('pick_exercise');
+      return;
+    }
+    const known = activeDraft.setsLogged;
+    if (block.sets.length === known.length && block.sets.every((x, i) => x === known[i])) return;
+    if (block.sets.length === known.length || activeDraft.mode === 'circuit') {
+      setActiveDraft({ ...activeDraft, setsLogged: block.sets });
+      return;
+    }
+    if (block.sets.length > known.length && block.sets.length >= activeDraft.targetSets) {
+      // Las que faltaban se cargaron por voz: el ejercicio quedó completo.
+      setActiveDraft(null);
+      setStep('pick_exercise');
+      return;
+    }
+    setActiveDraft({
+      ...activeDraft,
+      setsLogged: block.sets,
+      currentRound: block.sets.length + 1,
+      targetSets: Math.max(activeDraft.targetSets, block.sets.length + 1),
+    });
+  }, [activeSession, activeDraft]);
 
   const handleAddExtraSet = () => {
     if (!activeDraft) return;
@@ -1295,10 +1360,29 @@ export function HoyScreen({
         ? (previousSetForCurrentExercise.durationSec ?? durationSec) !== durationSec
         : (previousSetForCurrentExercise.reps ?? reps) !== reps));
   const sessionLog = groupSetsByExercise(activeSession, exMap);
-  const lastBlockDetail =
-    step === 'rate_effort'
-      ? [...activeSession.chatLog].reverse().find((m) => m.text === h.chatBlockDone)?.detail
-      : undefined;
+  const ratedBlock =
+    step === 'rate_effort' ? activeSession.blocks.find((b) => b.id === pendingRating?.blockId) : undefined;
+  const editing = activeSession.blocks
+    .flatMap((block) => block.sets.map((set) => ({ block, set })))
+    .find(({ set }) => set.id === editingSetId);
+  /** Serie cargada: se toca para corregirla. */
+  const setPill = (s: LoggedSet, isTime: boolean) => {
+    const text = isTime ? `${s.durationSec ?? '?'} s` : `${fw(s.weightKg)} × ${s.reps ?? '?'}`;
+    return (
+      <button
+        key={s.id}
+        type="button"
+        className={`solid-metric-pill text-xs ${s.fatigue === 'pain' ? 'is-pain' : ''}`}
+        aria-label={t.setEditor.edit(text)}
+        title={s.fatigue === 'pain' ? h.badgePain : s.toConfirm ? t.common.toConfirm : undefined}
+        onClick={() => setEditingSetId(s.id)}
+      >
+        {text}
+        {s.toConfirm ? ' *' : ''}
+        {s.fatigue === 'pain' ? ' ⚠' : ''}
+      </button>
+    );
+  };
 
   const currentLastPerf = currentExercise
     ? getLastExercisePerformance(currentExercise.id, state.sessions, activeSession.id)
@@ -1461,9 +1545,42 @@ export function HoyScreen({
                 {t.common.skip}
               </button>
             </div>
-            {lastBlockDetail && (
-              <div className="glass-soft text-xs" style={{ padding: '9px 11px', whiteSpace: 'pre-line' }}>
-                {lastBlockDetail}
+            {ratedBlock && ratedBlock.sets.length > 0 && (
+              <div className="glass-soft stack-sm" style={{ padding: '10px 12px' }}>
+                {ratedBlock.exerciseIds.map((id) => {
+                  const ex = exMap.get(id);
+                  const sets = ratedBlock.sets.filter((s) => s.exerciseId === id);
+                  if (!ex || sets.length === 0) return null;
+                  const next = computeExerciseSuggestion(ex, state.sessions, undefined, lang);
+                  return (
+                    <div key={id} className="stack-xs">
+                      {ratedBlock.exerciseIds.length > 1 && (
+                        <span className="font-bold text-xs">{ex.name}</span>
+                      )}
+                      <div className="chip-row">
+                        {sets.map((s) => setPill(s, ex.measureType === 'time'))}
+                      </div>
+                      <span className="text-xs text-muted">
+                        {t.setEditor.next(
+                          `${next.recommendedWeightKg !== null ? `${fw(next.recommendedWeightKg)} · ` : ''}${next.recommendedReps}`
+                        )}
+                      </span>
+                    </div>
+                  );
+                })}
+                <div className="row-between">
+                  <span className="text-xs text-muted">{t.setEditor.hint}</span>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-glass"
+                    style={{ flexShrink: 0 }}
+                    onClick={handleUndoFromRating}
+                    title={h.undoTitle}
+                    aria-label={h.undoTitle}
+                  >
+                    <Undo2 size={14} /> {h.undo}
+                  </button>
+                </div>
               </div>
             )}
             <div className="grid-5">
@@ -2316,7 +2433,10 @@ export function HoyScreen({
       {/* LO QUE VA DE LA SESIÓN: una fila por ejercicio, aunque se haya hecho en varios bloques */}
       {sessionLog.length > 0 && (
         <div className="glass-card stack-sm">
-          <div className="font-bold">{h.logTitle}</div>
+          <div>
+            <div className="font-bold">{h.logTitle}</div>
+            <div className="text-xs text-muted">{t.setEditor.hint}</div>
+          </div>
           {sessionLog.map(({ id, name, sets, isTime }) => (
             <div key={id} className="session-log-row">
               <div className="row-between">
@@ -2324,17 +2444,7 @@ export function HoyScreen({
                 <span className="text-xs text-muted">{t.common.sets(sets.length)}</span>
               </div>
               <div className="chip-row">
-                {sets.map((s) => (
-                  <span
-                    key={s.id}
-                    className={`solid-metric-pill text-xs ${s.fatigue === 'pain' ? 'is-pain' : ''}`}
-                    title={s.fatigue === 'pain' ? h.badgePain : s.toConfirm ? t.common.toConfirm : undefined}
-                  >
-                    {isTime ? `${s.durationSec ?? '?'} s` : `${fw(s.weightKg)} × ${s.reps ?? '?'}`}
-                    {s.toConfirm ? ' *' : ''}
-                    {s.fatigue === 'pain' ? ' ⚠' : ''}
-                  </span>
-                ))}
+                {sets.map((s) => setPill(s, isTime))}
               </div>
             </div>
           ))}
@@ -2342,6 +2452,31 @@ export function HoyScreen({
       )}
       </div>
       </div>
+
+      {/* SHEET: CORREGIR UNA SERIE */}
+      <BottomSheet
+        closeLabel={t.common.close}
+        open={Boolean(editing)}
+        title={
+          editing
+            ? t.setEditor.title(exMap.get(editing.set.exerciseId)?.name ?? '', editing.set.setNumber)
+            : ''
+        }
+        onClose={() => setEditingSetId(null)}
+      >
+        {editing && (
+          <SetEditor
+            key={editing.set.id}
+            store={store}
+            language={lang}
+            sessionId={activeSession.id}
+            block={editing.block}
+            set={editing.set}
+            exercise={exMap.get(editing.set.exerciseId)}
+            onDone={() => setEditingSetId(null)}
+          />
+        )}
+      </BottomSheet>
 
       {/* SHEET: MÁQUINA OCUPADA / REEMPLAZOS */}
       <BottomSheet

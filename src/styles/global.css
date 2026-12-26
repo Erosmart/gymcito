@@ -1173,6 +1173,74 @@ textarea:focus-visible {
   color: var(--danger);
 }
 
+/* Serie ya cargada que se toca para corregirla. */
+button.solid-metric-pill {
+  min-height: 40px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
+.set-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  color: inherit;
+  text-align: left;
+}
+
+.set-editor-input {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 26px;
+  font-weight: 700;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.set-editor-input::placeholder {
+  color: inherit;
+  opacity: 0.6;
+}
+
+.set-editor .set-editor-input:focus-visible {
+  outline: none;
+}
+
+.set-editor .solid-metric-box:focus-within {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+.amount-stepper-grid {
+  display: grid;
+  grid-template-columns: 64px 1fr 64px;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.set-editor-actions {
+  /* Siempre a la vista, aunque la hoja tenga que desplazarse. */
+  position: sticky;
+  bottom: -1px;
+  z-index: 2;
+  padding: 8px;
+  margin: 0 -8px;
+  border-radius: var(--radius-lg);
+  background: rgb(var(--surface));
+  display: grid;
+  grid-template-columns: 1fr 1.6fr;
+  gap: 8px;
+}
+
 /* El coach flota abajo a la derecha: se le deja lugar para que no tape nada. */
 .app-shell.has-coach .app-main {
   padding-bottom: calc(var(--nav-height) + 112px);

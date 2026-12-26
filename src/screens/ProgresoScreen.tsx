@@ -4,14 +4,15 @@ import {
   AlertTriangle,
   ArrowUpRight,
   Award,
-  Check,
   Clock,
   Download,
+  Pencil,
   RotateCcw,
   Sparkles,
   Upload,
 } from 'lucide-react';
 import { BottomSheet } from '../components/BottomSheet';
+import { SetEditor } from '../components/SetEditor';
 import { MiniChart } from '../components/MiniChart';
 import { APP_COPY, detectLanguage } from '../i18n/appCopy';
 import type { GymStore } from '../store/useGymStore';
@@ -88,13 +89,7 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Inline confirm editor inside Session Detail
-  const [editingSet, setEditingSet] = useState<{
-    sessionId: string;
-    setId: string;
-    weight: string;
-    repsOrTime: string;
-    isTime: boolean;
-  } | null>(null);
+  const [editingSetId, setEditingSetId] = useState<string | null>(null);
 
   useEffect(() => {
     if (trackedExercises.length > 0 && !trackedExercises.some((e) => e.id === chartExId)) {
@@ -258,23 +253,6 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
     reader.readAsText(file);
     // Permite volver a elegir el mismo archivo después de un error.
     e.target.value = '';
-  };
-
-  const handleSaveInlineConfirm = () => {
-    if (!editingSet) return;
-    const w =
-      editingSet.weight.trim() === '' ? null : Number(editingSet.weight.replace(',', '.'));
-    const v =
-      editingSet.repsOrTime.trim() === '' ? null : Number(editingSet.repsOrTime.replace(',', '.'));
-    store.updateLoggedSet(editingSet.sessionId, editingSet.setId, {
-      weightKg: w !== null && !Number.isNaN(w) ? w : null,
-      ...(editingSet.isTime
-        ? { durationSec: v !== null && !Number.isNaN(v) ? v : null }
-        : { reps: v !== null && !Number.isNaN(v) ? v : null }),
-      toConfirm: false,
-      toConfirmReason: undefined,
-    });
-    setEditingSet(null);
   };
 
   return (
@@ -642,7 +620,7 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
                 className="glass-soft"
                 style={{ padding: '11px 12px', textAlign: 'left', width: '100%' }}
                 onClick={() => {
-                  setEditingSet(null);
+                  setEditingSetId(null);
                   setSelectedSessionId(ses.id);
                 }}
               >
@@ -686,7 +664,7 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
         title={selectedSession ? selectedSession.routineDayName : ''}
         onClose={() => {
           setSelectedSessionId(null);
-          setEditingSet(null);
+          setEditingSetId(null);
         }}
       >
         {selectedSession && (
@@ -722,6 +700,7 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
 
             <div className="stack-xs">
               <div className="section-label">{pr.blocksInOrder}</div>
+              <div className="text-xs text-muted">{t.setEditor.hint}</div>
               {selectedSession.blocks.map((block, idx) => (
                 <div key={block.id} className="glass-soft stack-xs" style={{ padding: '10px 12px' }}>
                   <div className="row-between">
@@ -758,10 +737,15 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
                   {block.sets.map((st) => {
                     const ex = exMap.get(st.exerciseId);
                     const isTime = ex?.measureType === 'time';
-                    const isEditing = editingSet?.setId === st.id;
+                    const isEditing = editingSetId === st.id;
                     return (
                       <div key={st.id} className="stack-xs">
-                        <div className="row-between text-xs tabular">
+                        <button
+                          type="button"
+                          className="set-row text-sm tabular"
+                          aria-expanded={isEditing}
+                          onClick={() => setEditingSetId(isEditing ? null : st.id)}
+                        >
                           <span>
                             {block.mode === 'circuit' ? `${ex?.name} · ` : ''}S{st.setNumber}:{' '}
                             <strong>
@@ -770,58 +754,23 @@ export function ProgresoScreen({ store, language }: ProgresoScreenProps) {
                                 : `${fw(st.weightKg)} × ${st.reps ?? '?'}`}
                             </strong>
                           </span>
-                          {st.toConfirm && (
-                            <button
-                              type="button"
-                              className="badge badge-warning"
-                              onClick={() =>
-                                setEditingSet({
-                                  sessionId: selectedSession.id,
-                                  setId: st.id,
-                                  weight: st.weightKg !== null ? String(st.weightKg) : '',
-                                  repsOrTime: isTime
-                                    ? st.durationSec !== null
-                                      ? String(st.durationSec)
-                                      : ''
-                                    : st.reps !== null
-                                      ? String(st.reps)
-                                      : '',
-                                  isTime: Boolean(isTime),
-                                })
-                              }
-                            >
-                              {t.common.confirm}
-                            </button>
-                          )}
-                        </div>
-                        {isEditing && editingSet && (
-                          <div className="grid-3">
-                            <input
-                              inputMode="decimal"
-                              className="input"
-                              placeholder={t.common.weightKgPlaceholder}
-                              value={editingSet.weight}
-                              onChange={(e) =>
-                                setEditingSet({ ...editingSet, weight: e.target.value })
-                              }
-                            />
-                            <input
-                              inputMode="decimal"
-                              className="input"
-                              placeholder={editingSet.isTime ? t.common.secondsShort : t.common.reps}
-                              value={editingSet.repsOrTime}
-                              onChange={(e) =>
-                                setEditingSet({ ...editingSet, repsOrTime: e.target.value })
-                              }
-                            />
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-primary"
-                              onClick={handleSaveInlineConfirm}
-                            >
-                              <Check size={15} /> {t.common.ok}
-                            </button>
-                          </div>
+                          <span className="row-center">
+                            {st.toConfirm && (
+                              <span className="badge badge-warning">{t.common.toConfirm}</span>
+                            )}
+                            <Pencil size={15} aria-hidden="true" />
+                          </span>
+                        </button>
+                        {isEditing && (
+                          <SetEditor
+                            store={store}
+                            language={lang}
+                            sessionId={selectedSession.id}
+                            block={block}
+                            set={st}
+                            exercise={ex}
+                            onDone={() => setEditingSetId(null)}
+                          />
                         )}
                       </div>
                     );

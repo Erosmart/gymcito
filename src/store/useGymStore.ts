@@ -319,7 +319,8 @@ export function useGymStore() {
     []
   );
 
-  const removeLastSetFromBlock = useCallback((sessionId: string, blockId: string) => {
+  /** `chatMessages`: cuántos mensajes de la bitácora se van con la serie. */
+  const removeLastSetFromBlock = useCallback((sessionId: string, blockId: string, chatMessages = 1) => {
     setState((prev) => ({
       ...prev,
       sessions: prev.sessions.map((s) => {
@@ -330,7 +331,7 @@ export function useGymStore() {
             if (b.id !== blockId || b.sets.length === 0) return b;
             return { ...b, sets: b.sets.slice(0, -1), completedAt: undefined };
           }),
-          chatLog: s.chatLog.length > 1 ? s.chatLog.slice(0, -1) : s.chatLog,
+          chatLog: s.chatLog.slice(0, Math.max(1, s.chatLog.length - chatMessages)),
         };
       }),
     }));
@@ -451,6 +452,30 @@ export function useGymStore() {
     },
     []
   );
+
+  /** Borra una serie cualquiera y renumera las que quedan de ese ejercicio en el bloque. */
+  const removeLoggedSet = useCallback((sessionId: string, setId: string) => {
+    setState((prev) => ({
+      ...prev,
+      sessions: prev.sessions.map((s) => {
+        if (s.id !== sessionId) return s;
+        const blocks = s.blocks.map((b) => {
+          if (!b.sets.some((st) => st.id === setId)) return b;
+          const counts = new Map<string, number>();
+          const sets = b.sets
+            .filter((st) => st.id !== setId)
+            .map((st) => {
+              const setNumber = (counts.get(st.exerciseId) ?? 0) + 1;
+              counts.set(st.exerciseId, setNumber);
+              return st.setNumber === setNumber ? st : { ...st, setNumber };
+            });
+          return { ...b, sets };
+        });
+        // En la sesión en curso el bloque vacío se conserva: se puede seguir cargando ahí.
+        return { ...s, blocks: s.endTime ? blocks.filter((b) => b.sets.length > 0) : blocks };
+      }),
+    }));
+  }, []);
 
   const addExercise = useCallback((exercise: Omit<Exercise, 'id'>) => {
     const newEx: Exercise = { ...exercise, id: uid('ex') };
@@ -718,6 +743,7 @@ export function useGymStore() {
     finishSession,
     discardActiveSession,
     updateLoggedSet,
+    removeLoggedSet,
     addExercise,
     addDayToRoutine,
     renameRoutineDay,
